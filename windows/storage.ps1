@@ -41,9 +41,9 @@ public static class DoctorFile {
             if ((info.Attributes & UnsafeAttributes) != 0 || info.Links != 1)
                 throw new IOException("unsupported entry");
             return String.Format(CultureInfo.InvariantCulture,
-                "{0:X8}{1:X8}{2:X8}{3:X8}{4:X8}{5:X8}{6:X8}{7:X8}{8:X8}",
+                "{0:X8}{1:X8}{2:X8}{3:X8}{4:X8}{5:X8}{6:X8}{7:X8}{8:X8}{9:X8}",
                 info.Volume, info.IdHigh, info.IdLow, info.CreatedHigh, info.CreatedLow,
-                info.WriteHigh, info.WriteLow, info.SizeHigh, info.SizeLow);
+                info.WriteHigh, info.WriteLow, info.SizeHigh, info.SizeLow, info.Attributes);
         }
     }
 
@@ -154,12 +154,18 @@ public static class DoctorFile {
     if ($drive.DriveType -ne 'Fixed' -or $drive.DriveFormat -ne 'NTFS') { throw 'nonlocal scope' }
     for ($dir = New-Object IO.DirectoryInfo $root; $null -ne $dir; $dir = $dir.Parent) {
         if (!$dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-            $dir.Name -match '^OneDrive(?:$|[ -])' -or
-            (Test-Path -LiteralPath ([IO.Path]::Combine($dir.FullName,'.git')))) { throw 'scope denied' }
+            $dir.Name -match '^OneDrive(?:$|[ -])') { throw 'scope denied' }
+        foreach ($marker in @('.git','.hg','.svn')) {
+            if (Test-Path -LiteralPath ([IO.Path]::Combine($dir.FullName,$marker))) { throw 'project scope' }
+        }
     }
-    foreach ($cloud in @($env:OneDrive,$env:OneDriveConsumer,$env:OneDriveCommercial)) {
-        if ($cloud -and $root.StartsWith(([IO.Path]::GetFullPath($cloud).TrimEnd('\')+'\'),
-                                        [StringComparison]::OrdinalIgnoreCase)) { throw 'cloud scope' }
+    foreach ($protected in @($env:OneDrive,$env:OneDriveConsumer,$env:OneDriveCommercial,
+        $env:SystemRoot,$env:ProgramFiles,${env:ProgramFiles(x86)},$env:ProgramData,$env:LOCALAPPDATA,$env:APPDATA)) {
+        if (!$protected) { continue }
+        $parent = [IO.Path]::GetFullPath($protected).TrimEnd('\')
+        if ($root -ieq $parent -or $root.StartsWith(($parent+'\'),[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'protected scope'
+        }
     }
 
     function ToHex([string]$value) {
@@ -212,26 +218,35 @@ public static class DoctorFile {
         $encoded = [Console]::ReadLine()
         $expected = [Console]::ReadLine()
         $expectedRoot = [Console]::ReadLine()
-        if ($expected -cnotmatch '^[0-9A-F]{72}$' -or $expectedRoot -cne (ToHex $root)) {
+        if ($expected -cnotmatch '^[0-9A-F]{80}$' -or $expectedRoot -cne (ToHex $root)) {
             throw 'invalid selection'
         }
         $path = Resolve-Selection $encoded
         if (![DoctorFile]::Recycle($path,$expected)) { throw 'unconfirmed' }
         [Console]::WriteLine('FILES|RECYCLED')
     } else {
-        $name = 'SystemDoctor-dummy-'+[Guid]::NewGuid().ToString('N')+'-'+[char]0xD55C+[char]0xAE00+' [file] '+[char]39+' '+[char]36+'.png'
-        $path = Resolve-Selection (ToHex $name)
-        $test = [IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        try { $test.WriteByte(83) } finally { $test.Dispose() }
-        $expected = [DoctorFile]::Stamp($path)
-        $changed = [IO.Path]::Combine($root, 'SystemDoctor-dummy-'+[Guid]::NewGuid().ToString('N')+'.png')
-        $second = [IO.File]::Open($changed,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        try { $second.WriteByte(68) } finally { $second.Dispose() }
-        $secondStamp = [DoctorFile]::Stamp($changed)
-        if ([DoctorFile]::Recycle($changed,$expected) -or ![IO.File]::Exists($changed)) { throw 'identity check failed' }
-        if (![DoctorFile]::Recycle($changed,$secondStamp) -or ![DoctorFile]::Recycle($path,$expected)) {
-            [Console]::WriteLine('FILES|PROBE-UNCONFIRMED')
-            throw 'probe unconfirmed'
+        function New-ProbeFile([string]$suffix) {
+            $name = 'SystemDoctor-dummy-'+[Guid]::NewGuid().ToString('N')+$suffix+'.png'
+            $path = Resolve-Selection (ToHex $name)
+            $test = [IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try { $test.WriteByte(83) } finally { $test.Dispose() }
+            [pscustomobject]@{Path=$path; Stamp=[DoctorFile]::Stamp($path)}
+        }
+        $first = New-ProbeFile ('-'+[char]0xD55C+[char]0xAE00+' [file] '+[char]39+' '+[char]36)
+        $second = New-ProbeFile ''
+        $third = New-ProbeFile ''
+        if ([DoctorFile]::Recycle($second.Path,$first.Stamp) -or ![IO.File]::Exists($second.Path)) {
+            throw 'different file ID was accepted'
+        }
+        [IO.File]::AppendAllText($second.Path,'changed')
+        $firstMoved = [DoctorFile]::Recycle($first.Path,$first.Stamp)
+        $secondMoved = [DoctorFile]::Recycle($second.Path,$second.Stamp)
+        $thirdMoved = [DoctorFile]::Recycle($third.Path,$third.Stamp)
+        if (!$firstMoved -or $secondMoved -or !$thirdMoved -or ![IO.File]::Exists($second.Path)) {
+            throw 'mixed recycle results unconfirmed'
+        }
+        if (![DoctorFile]::Recycle($second.Path,[DoctorFile]::Stamp($second.Path))) {
+            throw 'retry of owned dummy unconfirmed'
         }
         [Console]::WriteLine('FILES|PROBE-OK')
     }

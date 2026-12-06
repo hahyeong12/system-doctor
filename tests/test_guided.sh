@@ -22,12 +22,12 @@ case "$script" in
             SCAN)
                 printf 'scan\n' >> "$SD_GUIDED_LOG"
                 printf 'FILES|433A5C446F776E6C6F616473|1|0|0\n'
-                printf 'FILE|505249564154452E706E67|1|2026-01-01 10:10:10|%072d\n' 5
+                printf 'FILE|505249564154452E706E67|1|2026-01-01 10:10:10|%080d\n' 5
                 printf 'FILES|END\n' ;;
             RECYCLE)
                 read -r name; read -r stamp; read -r root
                 [ "$name" = 505249564154452E706E67 ]
-                [ "$stamp" = "$(printf '%072d' 5)" ]
+                [ "$stamp" = "$(printf '%080d' 5)" ]
                 [ "$root" = 433A5C446F776E6C6F616473 ]
                 printf 'recycle\n' >> "$SD_GUIDED_LOG"
                 printf 'FILES|RECYCLED\n' ;;

@@ -15,16 +15,16 @@ case "$script" in
                 printf 'FILES|433A5C446F776E6C6F616473|2|0|0\n'
                 if [ "${SD_SCAN:-ok}" = long ]; then
                     long=$(awk 'BEGIN {for (i=0;i<240;i++) printf "41"}')
-                    printf 'FILE|%s2E706E67|3145728|2026-12-06 10:30:00|%072d\n' "$long" 1
+                    printf 'FILE|%s2E706E67|3145728|2026-12-06 10:30:00|%080d\n' "$long" 1
                 elif [ "${SD_SCAN:-ok}" != empty ]; then
-                    printf 'FILE|ED959CEAB8802027245B785D2E706E67|3145728|2026-12-06 10:30:00|%072d\n' 1
+                    printf 'FILE|ED959CEAB8802027245B785D2E706E67|3145728|2026-12-06 10:30:00|%080d\n' 1
                 fi
                 printf 'FILES|END\n' ;;
             RECYCLE)
                 read -r name; read -r stamp; read -r root
                 [ "$name" = ED959CEAB8802027245B785D2E706E67 ]
                 [ "$root" = 433A5C446F776E6C6F616473 ]
-                [ "$stamp" = "$(printf '%072d' 1)" ]
+                [ "$stamp" = "$(printf '%080d' 1)" ]
                 printf 'recycle\n' >> "$SD_STORAGE_TMP/requests"
                 [ "${SD_RECYCLE:-ok}" = ok ] || exit 1
                 printf 'FILES|RECYCLED\n' ;;
