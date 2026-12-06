@@ -42,6 +42,24 @@ int main(void)
     CHECK(snapshot_parse("SD1\nMEM|ERROR\nPROCS|ERROR\n",
                          &snapshot, error, sizeof(error)) < 0);
 
+    const char cpu[] =
+        "SD1\nMEM|ERROR\nLOGICAL|4\n"
+        "CPU|250|1000\nCPU|ERROR\nCPU|1000|1000\n"
+        "PROC|1|1|41|1000|1000\nPROC|2|1|42|0|0\n"
+        "PROC|3|1|43|0|1000\nPROC|4|1|44|4001|1000\n"
+        "PROCS|OK|0|0\nEND\n";
+    CHECK(snapshot_parse(cpu, &snapshot, error, sizeof(error)) == 0);
+    CHECK(snapshot.cpu_count == 2 && snapshot.logical_processors == 4);
+    CHECK(snapshot.cpu_samples[0] == 75.0 && snapshot.cpu_samples[1] == 0.0);
+    CHECK(snapshot.processes[0].cpu_ok && snapshot.processes[0].cpu_percent == 25.0);
+    CHECK(!snapshot.processes[1].cpu_ok);
+    CHECK(snapshot.processes[2].cpu_ok && snapshot.processes[2].cpu_percent == 0.0);
+    CHECK(!snapshot.processes[3].cpu_ok);
+    snapshot_free(&snapshot);
+
+    CHECK(snapshot_parse("SD1\nMEM|ERROR\nCPU|1|0\nPROCS|ERROR\nEND\n",
+                         &snapshot, error, sizeof(error)) < 0);
+
     CommandResult result;
     char *command[] = {"sh", "-c", "read line && exit 9; printf out; printf err >&2; exit 7", NULL};
     CHECK(command_run(command, &result, error, sizeof(error)) == 0);

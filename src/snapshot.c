@@ -57,7 +57,8 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
         return -1;
     }
     bool header = false, memory = false, processes = false, end = false;
-    size_t capacity = 0;
+    size_t capacity = 0, cpu_intervals = 0;
+    bool logical = false;
     char *line = copy;
     while (*line) {
         char *next = strchr(line, '\n');
@@ -65,12 +66,12 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
         size_t length = strlen(line);
         if (length && line[length - 1] == '\r') line[--length] = '\0';
         if (end || !length) goto invalid;
-        char *fields[5];
+        char *fields[6];
         size_t count = 1;
         fields[0] = line;
         for (char *p = line; *p; ++p) {
             if (*p == '|') {
-                if (count == 5) goto invalid;
+                if (count == sizeof(fields) / sizeof(fields[0])) goto invalid;
                 *p = '\0';
                 fields[count++] = p + 1;
             }
@@ -88,9 +89,25 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
                     goto invalid;
                 parsed.memory_ok = true;
             } else if (count != 2 || strcmp(fields[1], "ERROR")) goto invalid;
+        } else if (!strcmp(fields[0], "CPU")) {
+            uint64_t idle, elapsed;
+            if (++cpu_intervals > CPU_SAMPLE_COUNT) goto invalid;
+            if (count == 2 && !strcmp(fields[1], "ERROR")) {
+                /* The failed interval contributes no zero-valued sample. */
+            } else if (count == 3 && number(fields[1], &idle) &&
+                       number(fields[2], &elapsed) && elapsed && idle <= elapsed) {
+                parsed.cpu_samples[parsed.cpu_count++] =
+                    100.0 * (double)(elapsed - idle) / (double)elapsed;
+            } else goto invalid;
+        } else if (!strcmp(fields[0], "LOGICAL")) {
+            uint64_t cores;
+            if (logical || parsed.process_count || count != 2 ||
+                !number(fields[1], &cores) || cores > UINT32_MAX) goto invalid;
+            logical = true;
+            parsed.logical_processors = (uint32_t)cores;
         } else if (!strcmp(fields[0], "PROC")) {
             uint64_t pid, bytes;
-            if (processes || count != 4 ||
+            if (processes || (count != 4 && count != 6) ||
                 !number(fields[1], &pid) || pid > UINT32_MAX ||
                 !number(fields[2], &bytes)) goto invalid;
             if (parsed.process_count == capacity) {
@@ -106,6 +123,20 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
             if (!decode_name(fields[3], item->name, sizeof(item->name))) goto invalid;
             item->pid = (uint32_t)pid;
             item->working_set = bytes;
+            item->cpu_ok = false;
+            item->cpu_percent = 0.0;
+            if (count == 6) {
+                uint64_t delta, elapsed;
+                if (!number(fields[4], &delta) || !number(fields[5], &elapsed))
+                    goto invalid;
+                if (elapsed && parsed.logical_processors) {
+                    double capacity_ticks = (double)elapsed * parsed.logical_processors;
+                    if ((double)delta <= capacity_ticks) {
+                        item->cpu_percent = 100.0 * (double)delta / capacity_ticks;
+                        item->cpu_ok = true;
+                    }
+                }
+            }
             ++parsed.process_count;
         } else if (!strcmp(fields[0], "PROCS")) {
             if (processes) goto invalid;

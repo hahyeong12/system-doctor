@@ -2,8 +2,11 @@
 #include "runner.h"
 #include <stdio.h>
 
+#define STRINGIFY_VALUE(value) #value
+#define STRINGIFY(value) STRINGIFY_VALUE(value)
+
 /* ASCII-only protocol; process names are hex-encoded UTF-8. No formatting tables. */
-static const char script[] =
+static const char memory_script[] =
     "$ErrorActionPreference='Stop';"
     "$ProgressPreference='SilentlyContinue';"
     "[Console]::OutputEncoding=[System.Text.Encoding]::ASCII;"
@@ -17,7 +20,52 @@ static const char script[] =
       "$total=[uint64]$os.TotalVisibleMemorySize;"
       "$free=[uint64]$mem.AvailableKBytes;"
       "[Console]::WriteLine('MEM|OK|'+$total.ToString($inv)+'|'+$free.ToString($inv));"
-    "} catch { [Console]::WriteLine('MEM|ERROR'); };"
+    "} catch { [Console]::WriteLine('MEM|ERROR'); };";
+
+static const char cpu_script[] =
+    "function Read-TotalCpu {"
+      "try {"
+        "$counter=Get-CimInstance -ClassName Win32_PerfRawData_PerfOS_Processor "
+          "-Filter \"Name='_Total'\";"
+        "if ($null -ne $counter.PercentProcessorTime -and "
+            "$null -ne $counter.Timestamp_Sys100NS) { $counter };"
+      "} catch {};"
+    "};"
+    "$logical=0;"
+    "try {"
+      "$system=Get-CimInstance -ClassName Win32_ComputerSystem;"
+      "$logical=[uint32]$system.NumberOfLogicalProcessors;"
+    "} catch {};"
+    "[Console]::WriteLine('LOGICAL|'+$logical.ToString($inv));"
+    "$baseline=@{};"
+    "$clock=[System.Diagnostics.Stopwatch]::StartNew();"
+    "if ($logical -gt 0) {"
+      "foreach ($item in @(Get-Process -ErrorAction SilentlyContinue)) {"
+        "try {"
+          "if ($item.Id -eq 0) { continue };"
+          "$started=$item.StartTime.ToUniversalTime().Ticks;"
+          "$cpu=$item.TotalProcessorTime.Ticks;"
+          "$baseline[$item.Id]=@($started,$cpu,$clock.Elapsed.Ticks);"
+        "} catch {};"
+      "};"
+    "};"
+    "$previous=Read-TotalCpu;"
+    "for ($sample=0; $sample -lt " STRINGIFY(CPU_SAMPLE_COUNT) "; $sample++) {"
+      "Start-Sleep -Milliseconds 1000;"
+      "$current=Read-TotalCpu;"
+      "if ($null -ne $previous -and $null -ne $current -and "
+          "$current.Timestamp_Sys100NS -gt $previous.Timestamp_Sys100NS -and "
+          "$current.PercentProcessorTime -ge $previous.PercentProcessorTime) {"
+        "$idle=$current.PercentProcessorTime-$previous.PercentProcessorTime;"
+        "$elapsed=$current.Timestamp_Sys100NS-$previous.Timestamp_Sys100NS;"
+        "if ($idle -le $elapsed) {"
+          "[Console]::WriteLine('CPU|'+$idle.ToString($inv)+'|'+$elapsed.ToString($inv));"
+        "} else { [Console]::WriteLine('CPU|ERROR'); };"
+      "} else { [Console]::WriteLine('CPU|ERROR'); };"
+      "$previous=$current;"
+    "};";
+
+static const char process_script[] =
     "try {"
       "$enumErrors=@();"
       "$items=@(Get-Process -ErrorAction SilentlyContinue -ErrorVariable enumErrors);"
@@ -31,8 +79,21 @@ static const char script[] =
               "[string]::IsNullOrEmpty($name)) { throw 'unavailable process'; };"
           "$hex=[System.BitConverter]::ToString("
             "[System.Text.Encoding]::UTF8.GetBytes($name)).Replace('-','');"
+          "$delta=0; $duration=0;"
+          "$first=$baseline[$procId];"
+          "if ($null -ne $first) {"
+            "try {"
+              "$started=$item.StartTime.ToUniversalTime().Ticks;"
+              "$cpu=$item.TotalProcessorTime.Ticks;"
+              "$now=$clock.Elapsed.Ticks;"
+              "if ($started -eq $first[0] -and $cpu -ge $first[1]) {"
+                "$delta=$cpu-$first[1]; $duration=$now-$first[2];"
+              "};"
+            "} catch {};"
+          "};"
           "[Console]::WriteLine('PROC|'+$procId.ToString($inv)+'|'+"
-            "$ws.ToString($inv)+'|'+$hex);"
+            "$ws.ToString($inv)+'|'+$hex+'|'+$delta.ToString($inv)+'|'+"
+            "$duration.ToString($inv));"
         "} catch { $skipped++; };"
       "};"
       "[Console]::WriteLine('PROCS|OK|'+$skipped.ToString($inv)+'|'+"
@@ -42,9 +103,11 @@ static const char script[] =
 
 int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
 {
+    char script[sizeof(memory_script) + sizeof(cpu_script) + sizeof(process_script)];
+    snprintf(script, sizeof(script), "%s%s%s", memory_script, cpu_script, process_script);
     char *argv[] = {"powershell.exe", "-NoLogo", "-NoProfile",
                     "-NonInteractive", "-InputFormat", "Text",
-                    "-OutputFormat", "Text", "-Command", (char *)script, NULL};
+                    "-OutputFormat", "Text", "-Command", script, NULL};
     CommandResult result;
     if (command_run(argv, &result, error, error_size) < 0) return -1;
     if (result.signaled || result.exit_code != 0) {
