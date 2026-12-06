@@ -62,7 +62,8 @@ for path in $paths; do
         exit 1
     fi
 done
-grep -q '시작 프로그램 화면 열기 요청 완료' $(printf '%s\n' "$paths" | head -n 1)
+first_report=$(printf '%s\n' "$paths" | head -n 1)
+grep -q '시작 프로그램 화면 열기 요청 완료' "$first_report"
 for path in reports/*-000.txt; do
     [ "$(cat "$path")" = reserved ]
 done

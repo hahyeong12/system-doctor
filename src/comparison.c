@@ -87,7 +87,8 @@ int format_comparison(char *text, size_t size, const Comparison *comparison,
     }
 
     return snprintf(text, size, "조치: %s\n기준 측정: %s\n최근 측정: %s\n%s%s"
-                    "CPU는 짧은 구간의 평균입니다. 다른 작업도 수치에 영향을 주므로 RAM 차이를 특정 조치의 효과로 판단할 수 없습니다.\n",
+                    "표시값과 변화량은 각각 반올림합니다. CPU는 짧은 구간의 평균입니다.\n"
+                    "다른 작업도 수치에 영향을 주므로 RAM 차이를 특정 조치의 효과로 판단할 수 없습니다.\n",
                     action_description(comparison), measurement_time(before->collected_at, before_time),
                     measurement_time(after->collected_at, after_time), ram, cpu);
 }
