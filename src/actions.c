@@ -1,10 +1,10 @@
 #include "actions.h"
+#include "diagnosis.h"
 #include "runner.h"
 
 #include <errno.h>
 #include <inttypes.h>
 #include <string.h>
-#include <strings.h>
 #include <stdio.h>
 
 static const char startup_script[] =
@@ -94,13 +94,6 @@ static const char close_script[] = {
     0
 };
 
-bool app_is_candidate(const ProcessInfo *process)
-{
-    return process->pid && process->started_ticks &&
-           (!strcasecmp(process->name, "chrome") || !strcasecmp(process->name, "msedge") ||
-            !strcasecmp(process->name, "Code") || !strcasecmp(process->name, "firefox"));
-}
-
 static int close_reply(const char *input)
 {
     CommandResult result;
@@ -109,13 +102,16 @@ static int close_reply(const char *input)
         return APP_DENIED;
     int state = APP_DENIED;
     if (!result.signaled && !result.exit_code) {
-        result.out[strcspn(result.out, "\r\n")] = '\0';
-        if (!strcmp(result.out, "APP|EXITED"))
-            state = APP_EXITED;
-        else if (!strcmp(result.out, "APP|REQUESTED"))
-            state = APP_REQUESTED;
-        else if (!strcmp(result.out, "APP|PROBE-OK"))
-            state = -1;
+        char *end = result.out + strcspn(result.out, "\r\n");
+        if (!strcmp(end, "\r\n") || !strcmp(end, "\n")) {
+            *end = '\0';
+            if (!strcmp(result.out, "APP|EXITED"))
+                state = APP_EXITED;
+            else if (!strcmp(result.out, "APP|REQUESTED"))
+                state = APP_REQUESTED;
+            else if (!strcmp(result.out, "APP|PROBE-OK"))
+                state = -1;
+        }
     }
     command_result_free(&result);
     return state;

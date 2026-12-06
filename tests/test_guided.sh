@@ -82,4 +82,8 @@ grep -q '설치 날짜는 사용 기록이 아닙니다' "$tmp/output"
 printf '3\nGOOGLE\n0\n' | ./system-doctor > "$tmp/output"
 grep -q 'Google Chrome' "$tmp/output"
 if grep -q 'Windows Security' "$tmp/output"; then exit 1; fi
+printf '3\nGOOGLE\nSecurity\n0\n0\n' | ./system-doctor > "$tmp/output"
+grep -q 'Google Chrome' "$tmp/output"
+grep -q 'Windows Security · 보호 대상' "$tmp/output"
+grep -q '정보 조회만 지원' "$tmp/output"
 printf '안내형 진단·승인 순서·설치 정보 연결 테스트 통과\n'

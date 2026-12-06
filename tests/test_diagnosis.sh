@@ -98,7 +98,10 @@ for SD_CASE in partial failed; do
     fi
 done
 
-output=$(printf '2\n15\n1\n\n0\n' | SD_CASE=normal ./system-doctor)
+output=$(printf '2\n15\n3\n0\n1\n\n0\n' | SD_CASE=normal ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 시스템 진단 중')" -eq 2 ]
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 1 ]
+printf '%s\n' "$output" | grep -q 'MsMpEng · Windows 보안'
+printf '%s\n' "$output" | grep -q 'vmmemWSL · WSL Linux 가상 환경'
+printf '%s\n' "$output" | grep -q '보호 대상 · 종료 금지'
 printf 'CPU·RAM 진단 규칙 및 메뉴 테스트 통과\n'

@@ -26,6 +26,8 @@ LoadState diagnose_memory(const Snapshot *snapshot);
 LoadState diagnose_cpu(const Snapshot *snapshot);
 const char *process_description(const char *name);
 const char *process_caution(const char *name);
+const char *process_category(const ProcessInfo *process);
+bool app_is_candidate(const ProcessInfo *process);
 size_t top_cpu_processes(const Snapshot *snapshot,
                          const ProcessInfo *ranked[PROCESS_LIMIT]);
 

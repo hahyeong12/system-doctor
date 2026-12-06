@@ -236,6 +236,8 @@ void print_candidates(const FileScan *scan)
 {
     printf("\n다운로드 폴더 · 검사 %u개 · 접근 제한 또는 제외 %u개%s\n",
            scan->seen, scan->skipped, scan->bounded ? " · 검사 한도 도달" : "");
+    puts("범위: 로컬 다운로드 폴더의 미디어와 PDF");
+    puts("보호된 위치, 숨김·시스템 파일과 연결 항목은 제외합니다.");
     if (!scan->count) {
         puts("이 범위의 정리 후보가 없습니다.");
         return;
@@ -257,8 +259,9 @@ void print_selected_files(const FileScan *scan, const FileSelection *selection)
         if (!selection->included[i])
             continue;
         const FileCandidate *item = &scan->items[i];
-        printf("  %zu. %s\n  크기 %" PRIu64 "바이트\n  경로 %s\\%s\n  %s\n",
-               i + 1, item->name, item->bytes, scan->root, item->name, file_caution(item));
+        printf("  %zu. %s\n  크기 %" PRIu64 "바이트\n  경로 %s\\%s\n  수정 %s UTC\n  %s\n",
+               i + 1, item->name, item->bytes, scan->root, item->name, item->modified,
+               file_caution(item));
     }
     puts("휴지통으로 이동해도 디스크 여유 공간이 즉시 늘지 않을 수 있습니다.");
 }

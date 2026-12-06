@@ -142,7 +142,7 @@ static void report_process(const ProcessInfo *process, double value, double scal
         printf("%s (%s)\n", process->name, process_description(process->name));
     fputs("  ", stdout);
     gauge(value, scale, 8);
-    putchar('\n');
+    printf(narrow_view() ? "\n  %s\n" : "  %s\n", process_category(process));
 }
 
 void report_processes(const Snapshot *snapshot)

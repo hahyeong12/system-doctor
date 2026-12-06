@@ -33,8 +33,9 @@ cd "$tmp"
 
 # Seed likely timestamps so the exclusive-create collision path must be used.
 mkdir -m 700 reports
+base=$(date +%s)
 for offset in -1 0 1 2 3 4 5; do
-    utc=$(date -u -d "$offset seconds" '+%Y%m%dT%H%M%SZ')
+    utc=$(date -u -d "@$((base + offset))" '+%Y%m%dT%H%M%SZ')
     printf 'reserved\n' > "reports/system-doctor-$utc-000.txt"
 done
 printf '%s\n' -1 > count

@@ -93,7 +93,7 @@ static void append_row(char *text, size_t capacity, size_t *used, const char *la
         snprintf(change, sizeof(change), "0.00%s", delta_unit);
     else
         snprintf(change, sizeof(change), "%+.2f%s", delta, delta_unit);
-    append(text, capacity, used, "%-10s %12s %12s %12s\n", label, left, right, change);
+    append(text, capacity, used, "%-8s %9s %9s %9s\n", label, left, right, change);
 }
 
 int format_comparison(char *text, size_t size, const Comparison *comparison,
@@ -121,7 +121,7 @@ int format_comparison(char *text, size_t size, const Comparison *comparison,
                "실제 남은 공간 변화는 드라이브별 GiB 행에서 확인하세요.\n",
                recycle->succeeded, recycle->failed, recycle->selected_bytes, recycle->recycled_bytes);
     }
-    append(text, size, &used, "\n   항목              이전          이후          변화\n");
+    append(text, size, &used, "\n항목          이전      이후      변화\n");
     const double gib = 1048576.0;
     bool ram_ok = before->memory_ok && after->memory_ok && before->total_kib &&
                   before->total_kib == after->total_kib;

@@ -84,7 +84,8 @@ int show_programs(const Snapshot *snapshot, const char *filter)
     }
     bool partial = !strcmp(line, "PROGRAMS|1"), complete = false;
     size_t matched = 0;
-    puts("\n설치 프로그램 · 이름/제작사 기준 연결");
+    puts("\n설치 프로그램 · 정보 조회만 지원");
+    puts("실행 정보는 최근 진단에서 같은 이름으로 관측된 항목입니다.");
     while ((line = strtok_r(NULL, "\r\n", &state))) {
         if (!strcmp(line, "PROGRAMS|END")) {
             complete = true;
@@ -109,10 +110,13 @@ int show_programs(const Snapshot *snapshot, const char *filter)
         show_activity(snapshot, field[5]);
         printf("    시작 등록: %s\n", !strcmp(field[6], "Y") ? "실행 파일 이름 일치" :
                !strcmp(field[6], "N") ? "조회 범위에 일치 항목 없음" : "확인 필요");
-        if (!strcmp(field[7], "A"))
+        if (!strcmp(field[7], "P"))
+            puts(*field[5] ? "    연결된 앱에 영향을 줄 수 있는 서비스입니다." :
+                             "    시스템 구성 요소 또는 보안·업데이트 관련 등록입니다.");
+        else if (!strcmp(field[7], "A"))
             puts("    이 앱이 지금 필요한지, 로그인 시 시작해야 하는지 확인하세요.");
-        else if (!strcmp(field[7], "P"))
-            puts("    시스템 또는 연결된 작업에 영향을 줄 수 있습니다. 그대로 두세요.");
+        else
+            puts("    역할 또는 제작사 확인이 필요합니다. 현재 사용 여부도 확인하세요.");
     }
     if (!matched)
         puts("  검색 조건에 맞는 등록 항목이 없습니다.");
