@@ -18,8 +18,8 @@ export PATH="$tmp:$PATH"
 output=$(printf 'invalid\n1\n1\n0\n' | ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c '수집 시각')" -eq 2 ]
 [ "$(printf '%s\n' "$output" | grep -c '메모리 압박 가능성이 있습니다')" -eq 2 ]
-[ "$(printf '%s\n' "$output" | grep -c '1 또는 0을 입력하세요')" -eq 1 ]
-pids=$(printf '%s\n' "$output" | awk '/한글$/ { print $1 }')
+[ "$(printf '%s\n' "$output" | grep -c '1부터 6 사이의 번호를 입력하세요')" -eq 1 ]
+pids=$(printf '%s\n' "$output" | awk '/한글 \(알 수 없는 프로그램\)$/ { print $1 }')
 expected=$(printf '12\n11\n10\n9\n8\n7\n6\n5\n4\n3')
 [ "$pids" = "$(printf '%s\n%s\n' "$expected" "$expected")" ]
 printf '메뉴 및 모의 PowerShell 테스트 통과\n'

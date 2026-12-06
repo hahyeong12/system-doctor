@@ -24,6 +24,7 @@ build/test_core: tests/test_core.c build/snapshot.o build/runner.o $(wildcard in
 test: system-doctor build/test_core
 	./build/test_core
 	sh tests/test_menu.sh
+	sh tests/test_diagnosis.sh
 
 test-live: system-doctor
 	sh tests/test_live.sh

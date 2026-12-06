@@ -3,6 +3,7 @@
 #include "snapshot.h"
 void report_time(const Snapshot *snapshot);
 void report_memory(const Snapshot *snapshot);
+void report_cpu(const Snapshot *snapshot);
 void report_processes(const Snapshot *snapshot);
 void report_advice(const Snapshot *snapshot);
 #endif

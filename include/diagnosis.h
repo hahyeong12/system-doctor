@@ -1,0 +1,24 @@
+#ifndef SD_DIAGNOSIS_H
+#define SD_DIAGNOSIS_H
+
+#include "snapshot.h"
+
+#define RAM_HIGH_PERCENT 90.0
+#define RAM_LOW_AVAILABLE_KIB (1024U * 1024U)
+#define CPU_HIGH_PERCENT 85.0
+#define PROCESS_LIMIT 10
+
+typedef enum {
+    LOAD_UNKNOWN,
+    LOAD_NORMAL,
+    LOAD_HIGH_SOME,
+    LOAD_HIGH_ALL
+} LoadState;
+
+LoadState diagnose_memory(const Snapshot *snapshot);
+LoadState diagnose_cpu(const Snapshot *snapshot);
+const char *process_description(const char *name);
+size_t top_cpu_processes(const Snapshot *snapshot,
+                         const ProcessInfo *ranked[PROCESS_LIMIT]);
+
+#endif

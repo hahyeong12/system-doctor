@@ -1,0 +1,70 @@
+#!/bin/sh
+set -eu
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/powershell.exe" <<'MOCK'
+#!/bin/sh
+printf 'SD1\n'
+case "$SD_CASE" in
+    low_ram) printf 'MEM|OK|8388608|1048575\n' ;;
+    high_ram) printf 'MEM|OK|20971520|2097152\n' ;;
+    failed) printf 'MEM|ERROR\nCPU|ERROR\nPROCS|ERROR\nEND\n'; exit ;;
+    *) printf 'MEM|OK|8388608|4194304\n' ;;
+esac
+printf 'LOGICAL|4\n'
+case "$SD_CASE" in
+    high_cpu) printf 'CPU|150|1000\nCPU|100|1000\nCPU|0|1000\n' ;;
+    spike) printf 'CPU|1000|1000\nCPU|10|1000\nCPU|1000|1000\n' ;;
+    partial) printf 'CPU|10|1000\nCPU|ERROR\nCPU|10|1000\n' ;;
+    *) printf 'CPU|900|1000\nCPU|950|1000\nCPU|1000|1000\n' ;;
+esac
+printf 'PROC|7|2097152|4348524F4D45|100|1000\n'
+printf 'PROC|9|1048576|6D7973716C64|800|1000\n'
+printf 'PROC|3|3145728|766D6D656D57534C|0|0\n'
+printf 'PROC|2|4194304|436F6465|0|1000\n'
+printf 'PROCS|OK|0|0\nEND\n'
+MOCK
+chmod +x "$tmp/powershell.exe"
+export PATH="$tmp:$PATH"
+
+SD_CASE=normal ./system-doctor --once > "$tmp/result"
+grep -q '별도의 개선 조치가 필요해 보이지 않습니다' "$tmp/result"
+grep -q 'CHROME (Google Chrome 웹 브라우저)' "$tmp/result"
+grep -q 'vmmemWSL (WSL Linux 가상 환경)' "$tmp/result"
+grep -q 'Code (Visual Studio Code 편집기)' "$tmp/result"
+grep -q '측정 불가 *vmmemWSL' "$tmp/result"
+grep -q '0.00% *Code' "$tmp/result"
+
+for SD_CASE in low_ram high_ram; do
+    SD_CASE="$SD_CASE" ./system-doctor --once > "$tmp/result"
+    grep -q '메모리 압박 가능성이 있습니다' "$tmp/result"
+    grep -q '먼저 살펴볼 항목: Code (PID 2' "$tmp/result"
+done
+
+SD_CASE=high_cpu ./system-doctor --once > "$tmp/result"
+grep -q '높은 사용률이 이어졌습니다' "$tmp/result"
+grep -q '먼저 살펴볼 항목: mysqld (PID 9, 측정 구간 평균 20.00%)' "$tmp/result"
+ids=$(awk '/Windows CPU 사용량 상위/ { cpu=1 } cpu && /%.*\)/ && $1 ~ /^[0-9]+$/ { print $1 }' "$tmp/result")
+[ "$ids" = "$(printf '9\n7\n2')" ]
+
+SD_CASE=spike ./system-doctor --once > "$tmp/result"
+grep -q '일부 구간만' "$tmp/result"
+
+for SD_CASE in partial failed; do
+    status=0
+    SD_CASE="$SD_CASE" ./system-doctor --once > "$tmp/result" || status=$?
+    [ "$status" -eq 1 ]
+    grep -q '고부하 지속 여부를 판단할 수 없습니다' "$tmp/result"
+    if [ "$SD_CASE" = failed ]; then
+        grep -q 'RAM: 측정 불가' "$tmp/result"
+        grep -q '전체 CPU 사용률: 측정 불가' "$tmp/result"
+    else
+        grep -q '유효 구간 2/3 .*99.0% 99.0%' "$tmp/result"
+    fi
+done
+
+output=$(printf '2\n3\n4\n5\n6\n' | SD_CASE=normal ./system-doctor)
+[ "$(printf '%s\n' "$output" | grep -c 'Windows 시스템 진단 중')" -eq 2 ]
+[ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 2 ]
+printf 'CPU·RAM 진단 규칙 및 메뉴 테스트 통과\n'
