@@ -18,6 +18,7 @@ typedef struct {
     uint32_t pid;
     uint64_t working_set;
     char name[1024];
+    uint64_t started_ticks;
     bool cpu_ok;
     double cpu_percent;
 } ProcessInfo;

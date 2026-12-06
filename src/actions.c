@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <string.h>
+#include <strings.h>
+#include <stdio.h>
 
 static const char startup_script[] =
     "$ErrorActionPreference='Stop';"
@@ -85,4 +87,52 @@ int windows_action(WindowsAction action, uint32_t *test_pid)
     }
     command_result_free(&result);
     return status;
+}
+
+static const char close_script[] = {
+#include "close_app_script.h"
+    0
+};
+
+bool app_is_candidate(const ProcessInfo *process)
+{
+    return process->pid && process->started_ticks &&
+           (!strcasecmp(process->name, "chrome") || !strcasecmp(process->name, "msedge") ||
+            !strcasecmp(process->name, "Code") || !strcasecmp(process->name, "firefox"));
+}
+
+static int close_reply(const char *input)
+{
+    CommandResult result;
+    char error[256];
+    if (powershell_run_input(close_script, input, &result, error, sizeof(error)) < 0)
+        return APP_DENIED;
+    int state = APP_DENIED;
+    if (!result.signaled && !result.exit_code) {
+        result.out[strcspn(result.out, "\r\n")] = '\0';
+        if (!strcmp(result.out, "APP|EXITED"))
+            state = APP_EXITED;
+        else if (!strcmp(result.out, "APP|REQUESTED"))
+            state = APP_REQUESTED;
+        else if (!strcmp(result.out, "APP|PROBE-OK"))
+            state = -1;
+    }
+    command_result_free(&result);
+    return state;
+}
+
+AppCloseResult close_user_app(const ProcessInfo *process)
+{
+    if (!app_is_candidate(process))
+        return APP_DENIED;
+    char input[96];
+    snprintf(input, sizeof(input), "CLOSE\n%" PRIu32 "\n%" PRIu64 "\n%.7s\n",
+             process->pid, process->started_ticks, process->name);
+    int status = close_reply(input);
+    return status < 0 ? APP_DENIED : (AppCloseResult)status;
+}
+
+int close_app_probe(void)
+{
+    return close_reply("PROBE\n") == -1 ? 0 : -1;
 }

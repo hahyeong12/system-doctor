@@ -47,3 +47,12 @@ build/storage.o: build/storage_script.h
 .PHONY: test-recycle-live
 test-recycle-live: system-doctor
 	./system-doctor --test-recycle-dummy
+
+build/close_app_script.h: windows/close_app.ps1 | build
+	od -An -v -tu1 $< | awk '{for (i=1; i<=NF; i++) printf "%s,", $$i; print ""}' > $@
+
+build/actions.o: build/close_app_script.h
+
+.PHONY: test-close-live
+test-close-live: system-doctor
+	./system-doctor --test-close-dummy

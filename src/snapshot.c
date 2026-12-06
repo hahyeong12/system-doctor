@@ -66,7 +66,7 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
         size_t length = strlen(line);
         if (length && line[length - 1] == '\r') line[--length] = '\0';
         if (end || !length) goto invalid;
-        char *fields[6];
+        char *fields[7];
         size_t count = 1;
         fields[0] = line;
         for (char *p = line; *p; ++p) {
@@ -117,7 +117,7 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
             parsed.logical_processors = (uint32_t)cores;
         } else if (!strcmp(fields[0], "PROC")) {
             uint64_t pid, bytes;
-            if (processes || (count != 4 && count != 6) ||
+            if (processes || (count != 4 && count != 6 && count != 7) ||
                 !number(fields[1], &pid) || pid > UINT32_MAX ||
                 !number(fields[2], &bytes)) goto invalid;
             if (parsed.process_count == capacity) {
@@ -135,7 +135,9 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
             item->working_set = bytes;
             item->cpu_ok = false;
             item->cpu_percent = 0.0;
-            if (count == 6) {
+            item->started_ticks = 0;
+            if (count == 7 && !number(fields[6], &item->started_ticks)) goto invalid;
+            if (count >= 6) {
                 uint64_t delta, elapsed;
                 if (!number(fields[4], &delta) || !number(fields[5], &elapsed))
                     goto invalid;

@@ -24,10 +24,15 @@ case "$script" in
             fail) printf 'ACT|ERROR\r\n' ;;
             invalid) printf 'ACT|STOP|4294967296\r\n' ;;
         esac ;;
+    *Close-Verified*)
+        read -r mode; read -r pid; read -r ticks; read -r name
+        [ "$mode:$pid:$ticks:$name" = CLOSE:42:123456:Code ]
+        printf 'close\n' >> "$SD_ACTION_TEST_DIR/requests"
+        printf 'APP|%s\r\n' "${SD_CLOSE_REPLY:-EXITED}" ;;
     *"'SD1'"*)
         printf 'SD1\nMEM|OK|8388608|4194304\nLOGICAL|4\n'
         printf 'CPU|900|1000\nCPU|900|1000\nCPU|900|1000\n'
-        printf 'PROC|42|1048576|436F6465|800|1000\nPROCS|OK|0|0\nEND\n' ;;
+        printf 'PROC|42|1048576|436F6465|800|1000|123456\nPROCS|OK|0|0\nEND\n' ;;
     *) exit 77 ;;
 esac
 MOCK
@@ -54,6 +59,19 @@ grep -q '전용 테스트 프로세스 종료를 확인했습니다 (PID 1234)' 
 for reply in fail invalid; do
     printf '5\nC\nTEST\n0\n' | SD_ACTION_REPLY="$reply" ./system-doctor > "$tmp/output"
     grep -q '테스트 프로세스 종료를 확인하지 못했습니다' "$tmp/output"
+done
+before=$(wc -l < "$tmp/requests")
+printf '1\n5\nE\n42\n\n5\nE\n999\n0\n' | ./system-doctor > "$tmp/output"
+grep -q '앱 종료 요청을 취소했습니다' "$tmp/output"
+grep -q '표시된 PID만 선택' "$tmp/output"
+[ "$(wc -l < "$tmp/requests")" -eq "$before" ]
+for reply in EXITED REQUESTED DENIED; do
+    printf '1\n5\nE\n42\nCLOSE\n0\n' | SD_CLOSE_REPLY="$reply" ./system-doctor > "$tmp/output"
+    case "$reply" in
+        EXITED) grep -q '앱이 정상 종료됐습니다' "$tmp/output" ;;
+        REQUESTED) grep -q '아직 종료되지 않았습니다' "$tmp/output" ;;
+        DENIED) grep -q '창 닫기 요청을 거부했거나' "$tmp/output" ;;
+    esac
 done
 printf '모의 Windows 조치 요청·취소·종료 확인 테스트 통과\n'
 

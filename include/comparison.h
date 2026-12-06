@@ -22,6 +22,7 @@ typedef struct {
     bool action_attempted;
     WindowsAction action;
     bool action_success;
+    bool action_pending;
 } Comparison;
 
 Measurement measurement_from(const Snapshot *snapshot);

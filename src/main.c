@@ -65,12 +65,13 @@ static int read_line(char *input, size_t size)
     return 1;
 }
 
-static int select_action(WindowsAction *action, FileScan *scan, size_t *selected)
+static int select_action(WindowsAction *action, FileScan *scan, size_t *selected,
+                         const Snapshot *snapshot, ProcessInfo *app)
 {
     char input[64];
     puts("\n개선 도구\n  A. Windows 시작 프로그램 설정 열기"
          "\n  B. Windows 작업 관리자 열기"
-         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  Enter. 돌아가기");
+         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  E. 지원되는 앱에 정상 종료 요청\n  Enter. 돌아가기");
     fputs("선택: ", stdout);
     fflush(stdout);
     if (read_line(input, sizeof(input)) != 1)
@@ -118,6 +119,58 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
         }
         *selected = index - 1;
         *action = ACTION_RECYCLE_FILE;
+    } else if (!strcmp(input, "E") || !strcmp(input, "e")) {
+        size_t displayed = 0;
+        for (size_t i = 0; i < snapshot->process_count && displayed < PROCESS_LIMIT; ++i) {
+            const ProcessInfo *candidate = &snapshot->processes[i];
+            if (!app_is_candidate(candidate))
+                continue;
+            printf("  PID %" PRIu32 " · %s · RAM %.2f MiB", candidate->pid, candidate->name,
+                   candidate->working_set / 1048576.0);
+            if (candidate->cpu_ok)
+                printf(" · CPU %.2f%%", candidate->cpu_percent);
+            putchar('\n');
+            ++displayed;
+        }
+        if (!displayed) {
+            puts("지원 앱을 확인하려면 메뉴 1에서 진단하세요.");
+            return 0;
+        }
+        fputs("앱 PID (Enter. 취소): ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1 || !input[0] ||
+            strspn(input, "0123456789") != strlen(input))
+            return 0;
+        errno = 0;
+        unsigned long pid = strtoul(input, NULL, 10);
+        if (errno || !pid || pid > UINT32_MAX)
+            return 0;
+        displayed = 0;
+        for (size_t i = 0; i < snapshot->process_count && displayed < PROCESS_LIMIT; ++i) {
+            const ProcessInfo *candidate = &snapshot->processes[i];
+            if (!app_is_candidate(candidate))
+                continue;
+            ++displayed;
+            if (candidate->pid == pid) {
+                *app = *candidate;
+                break;
+            }
+        }
+        if (!app->pid) {
+            puts("표시된 PID만 선택할 수 있습니다.");
+            return 0;
+        }
+        printf("%s (PID %" PRIu32 ") · RAM %.2f MiB. 진행 중인 작업과 파일을 먼저 저장하세요.\n",
+               app->name, app->pid, app->working_set / 1048576.0);
+        if (app->cpu_ok)
+            printf("최근 CPU %.2f%%\n", app->cpu_percent);
+        fputs("창 닫기를 요청하려면 CLOSE를 입력하세요 (기본값은 취소): ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1 || strcmp(input, "CLOSE")) {
+            puts("앱 종료 요청을 취소했습니다.");
+            return 0;
+        }
+        *action = ACTION_CLOSE_APP;
     } else {
         if (*input)
             puts("표시된 개선 작업을 선택하세요.");
@@ -204,6 +257,12 @@ static void save_current_report(const Snapshot *snapshot, const Comparison *comp
 int main(int argc, char *argv[])
 {
     Snapshot snapshot = {0};
+    if (argc == 2 && strcmp(argv[1], "--test-close-dummy") == 0) {
+        int status = close_app_probe();
+        puts(status == 0 ? "전용 테스트 창의 정상 종료 및 시작 시각 불일치 거부 확인" :
+                           "전용 테스트 창의 정상 종료를 확인하지 못했습니다.");
+        return status == 0 ? 0 : 1;
+    }
     if (argc == 2 && strcmp(argv[1], "--test-recycle-dummy") == 0) {
         int status = recycle_probe();
         puts(status == 0 ? "전용 더미 파일 휴지통 이동 및 식별 불일치 거부 확인" :
@@ -264,7 +323,8 @@ int main(int argc, char *argv[])
         if (choice == '5') {
             WindowsAction action;
             size_t selected = 0;
-            if (select_action(&action, &scan, &selected)) {
+            ProcessInfo app = {0};
+            if (select_action(&action, &scan, &selected, &snapshot, &app)) {
                 puts("조치 직전의 RAM과 CPU를 기준값으로 측정합니다.");
                 have_snapshot = refresh(&snapshot);
                 comparison = (Comparison){
@@ -278,6 +338,13 @@ int main(int argc, char *argv[])
                     puts(comparison.action_success ? "파일을 휴지통으로 이동했습니다." :
                          "휴지통 이동을 확인하지 못했습니다. 경로 또는 파일이 변경되었을 수 있습니다.");
                     scan.count = 0;
+                } else if (action == ACTION_CLOSE_APP) {
+                    AppCloseResult result = close_user_app(&app);
+                    comparison.action_success = result == APP_EXITED;
+                    comparison.action_pending = result == APP_REQUESTED;
+                    puts(result == APP_EXITED ? "앱이 정상 종료됐습니다." :
+                         result == APP_REQUESTED ? "창 닫기를 요청했지만 아직 종료되지 않았습니다." :
+                         "창 닫기 요청을 거부했거나 보내지 못했습니다.");
                 } else {
                     comparison.action_success = perform_action(action, &snapshot);
                 }
