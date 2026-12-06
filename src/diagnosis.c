@@ -16,9 +16,11 @@ LoadState diagnose_memory(const Snapshot *snapshot)
 {
     if (!snapshot->memory_ok)
         return LOAD_UNKNOWN;
-    if (snapshot_usage(snapshot) >= RAM_HIGH_PERCENT ||
-        snapshot->available_kib < RAM_LOW_AVAILABLE_KIB)
+    double usage = snapshot_usage(snapshot);
+    if (usage >= RAM_HIGH_PERCENT || snapshot->available_kib < RAM_LOW_AVAILABLE_KIB)
         return LOAD_HIGH_ALL;
+    if (usage >= RAM_INTEREST_PERCENT || snapshot->available_kib < RAM_INTEREST_AVAILABLE_KIB)
+        return LOAD_LIMITED;
     return LOAD_NORMAL;
 }
 

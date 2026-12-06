@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+project=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/powershell.exe" <<'MOCK'
@@ -9,10 +10,15 @@ printf 'SD1\n'
 case "$SD_CASE" in
     low_ram|defender_ram) printf 'MEM|OK|8388608|1048575\n' ;;
     high_ram) printf 'MEM|OK|20971520|2097152\n' ;;
+    interest_laptop) printf 'MEM|OK|8241807|2134800\n' ;;
+    interest_usage) printf 'MEM|OK|10485760|3145728\n' ;;
+    interest_available) printf 'MEM|OK|6291456|2621439\n' ;;
+    interest_one_gib) printf 'MEM|OK|4194304|1048576\n' ;;
+    normal_boundary) printf 'MEM|OK|6291456|2621440\n' ;;
     failed) printf 'MEM|ERROR\nCPU|ERROR\nPROCS|ERROR\nEND\n'; exit ;;
     *) printf 'MEM|OK|8388608|4194304\n' ;;
 esac
-printf 'LOGICAL|4\n'
+printf 'LOGICAL|4\nDISK|C|107374182400|21474836480|1\n'
 case "$SD_CASE" in
     high_cpu) printf 'CPU|150|1000\nCPU|100|1000\nCPU|0|1000\n' ;;
     spike) printf 'CPU|1000|1000\nCPU|10|1000\nCPU|1000|1000\n' ;;
@@ -49,6 +55,26 @@ for SD_CASE in low_ram high_ram; do
     grep -q '메모리 압박 가능성이 있습니다' "$tmp/result"
     grep -q '먼저 살펴볼 항목: Code (PID 2' "$tmp/result"
 done
+
+for SD_CASE in interest_laptop interest_usage interest_available interest_one_gib; do
+    SD_CASE="$SD_CASE" ./system-doctor --once > "$tmp/result"
+    grep -q '상태: 메모리 여유 제한적 · 관심' "$tmp/result"
+    grep -q '사용하지 않는 앱이나 탭이 있는지 확인하고.*다시 진단' "$tmp/result"
+    grep -q '부족이 반복되고.*부족할 때만 증설' "$tmp/result"
+    grep -q '실제 증설 가능 여부를 알 수 없습니다' "$tmp/result"
+    if grep -Eq '메모리 압박 가능성이 있습니다|별도의 개선 조치가 필요해 보이지 않습니다' "$tmp/result"; then
+        exit 1
+    fi
+done
+SD_CASE=normal_boundary ./system-doctor --once > "$tmp/result"
+grep -q '상태: 정상' "$tmp/result"
+if grep -q '메모리 여유 제한적' "$tmp/result"; then exit 1; fi
+
+(
+    cd "$tmp"
+    printf '6\n0\n' | SD_CASE=interest_laptop "$project/system-doctor" > saved
+    grep -q '74.1%.*2.04 GiB 사용 가능 · 메모리 여유 제한적 · 관심' reports/*.txt
+)
 
 SD_CASE=high_cpu ./system-doctor --once > "$tmp/result"
 grep -q '높은 사용률이 이어졌습니다' "$tmp/result"

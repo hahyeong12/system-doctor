@@ -56,7 +56,8 @@ static int format_report(char *text, size_t size, const Measurement *current,
         snprintf(ram, sizeof(ram), "RAM: %.2f / %.2f GiB 사용 (%.1f%%), %.2f GiB 사용 가능 · %s",
                  used / gib, current->total_kib / gib, 100.0 * used / current->total_kib,
                  current->available_kib / gib, current->memory_state == LOAD_HIGH_ALL ?
-                 "메모리 압박 가능성" : "압박 기준 미해당");
+                 "메모리 압박 가능성" : current->memory_state == LOAD_LIMITED ?
+                 RAM_INTEREST_LABEL : "압박 기준 미해당");
     } else {
         snprintf(ram, sizeof(ram), "RAM: 측정 불가");
     }

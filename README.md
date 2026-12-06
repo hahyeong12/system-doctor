@@ -30,7 +30,7 @@ make
 | 자원 | 기준과 측정 |
 |---|---|
 | CPU | 약 1초 간격의 연속 세 구간에서 유휴 시간과 전체 시간의 증가량을 비교합니다. 논리 프로세서가 64개 이하이면 Windows `GetSystemTimes`를 우선 사용하고, 그 외에는 Windows 전체 WMI 카운터를 사용합니다. 유효하지 않은 표본이 있으면 최대 여섯 구간 안에서 다시 시도합니다. 세 구간 모두 85% 이상이면 지속 고부하, 일부만 넘으면 일부 상승입니다. 개별 프로세스의 CPU는 같은 PID와 시작 시각에서 수집한 CPU 시간 증가량을 실제 경과 시간과 Windows 논리 프로세서 수로 나눈 전체 처리 능력 대비 평균입니다. |
-| RAM | Windows가 인식한 총 물리 메모리와 현재 사용 가능량을 사용합니다. 사용률 90% 이상 또는 사용 가능 RAM 1 GiB 미만이면 압박 가능성을 표시합니다. 작업 집합은 프로세스가 RAM에 올린 페이지로 공유 데이터가 중복될 수 있습니다. 사용 가능 RAM이 반복해서 낮을 때는 지원 여부를 확인한 후 확장을 검토할 수 있습니다. |
+| RAM | Windows가 인식한 총 물리 메모리와 현재 사용 가능량을 사용합니다. 사용률 90% 이상 또는 사용 가능 RAM 1 GiB 미만이면 압박 가능성을 표시합니다. 이 기준에 해당하지 않고 사용률이 70% 이상이거나 사용 가능 RAM이 2.5 GiB 미만이면 관심으로 표시합니다. 작업 집합은 프로세스가 RAM에 올린 페이지로 공유 데이터가 중복될 수 있습니다. 사용 가능 RAM이 반복해서 낮을 때는 지원 여부를 확인한 후 확장을 검토할 수 있습니다. |
 | 저장공간 | Windows CIM의 로컬 고정 드라이브 총량과 남은 용량을 사용합니다. 남은 공간이 5 GiB 미만이거나 전체의 10% 미만이면 확인을 권합니다. |
 
 짧은 자원 측정만으로 체감 속도의 모든 원인을 판단할 수 없습니다. 지표 수집 실패는 측정 불가로 표시합니다. [Microsoft의 GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) · [WMI CPU 원시 카운터 계산 방식](https://learn.microsoft.com/en-us/windows/win32/wmisdk/monitoring-performance-data)
