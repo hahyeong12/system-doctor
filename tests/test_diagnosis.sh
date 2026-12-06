@@ -33,7 +33,7 @@ grep -q '별도의 개선 조치가 필요해 보이지 않습니다' "$tmp/resu
 grep -q 'CHROME (Google Chrome 웹 브라우저)' "$tmp/result"
 grep -q 'vmmemWSL (WSL Linux 가상 환경)' "$tmp/result"
 grep -q 'Code (Visual Studio Code 편집기)' "$tmp/result"
-grep -q '측정 불가 *vmmemWSL' "$tmp/result"
+grep -q -e '- *vmmemWSL' "$tmp/result"
 grep -q '0.00% *Code' "$tmp/result"
 
 for SD_CASE in low_ram high_ram; do
@@ -66,5 +66,5 @@ done
 
 output=$(printf '2\n3\n4\n5\n6\n' | SD_CASE=normal ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 시스템 진단 중')" -eq 2 ]
-[ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 2 ]
+[ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 1 ]
 printf 'CPU·RAM 진단 규칙 및 메뉴 테스트 통과\n'

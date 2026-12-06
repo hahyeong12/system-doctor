@@ -15,6 +15,26 @@ void report_time(const Snapshot *snapshot)
         printf("수집 시각: %s\n", formatted);
 }
 
+void report_summary(const Snapshot *snapshot)
+{
+    puts("\nPC 전체 상태");
+    if (snapshot->cpu_count == CPU_SAMPLE_COUNT) {
+        double total = 0;
+        for (size_t i = 0; i < snapshot->cpu_count; ++i)
+            total += snapshot->cpu_samples[i];
+        printf("  CPU  평균 %.1f%% (약 1초 간격으로 %d구간 측정)\n",
+               total / CPU_SAMPLE_COUNT, CPU_SAMPLE_COUNT);
+    } else {
+        printf("  CPU  전체 평균 측정 불가 (유효 구간 %zu/%d)\n",
+               snapshot->cpu_count, CPU_SAMPLE_COUNT);
+    }
+    if (snapshot->memory_ok)
+        printf("  RAM  %.1f%% 사용 중 · %.2f GiB 사용 가능\n",
+               snapshot_usage(snapshot), snapshot->available_kib / 1048576.0);
+    else
+        puts("  RAM  측정 불가");
+}
+
 void report_memory(const Snapshot *snapshot)
 {
     puts("\nWindows 물리 RAM");
@@ -34,12 +54,12 @@ void report_memory(const Snapshot *snapshot)
 
 static void report_process(const ProcessInfo *process)
 {
-    printf("%10" PRIu32 " %16.2f  ", process->pid,
+    printf("%10" PRIu32 " %12.2f  ", process->pid,
            process->working_set / (1024.0 * 1024.0));
     if (process->cpu_ok)
-        printf("%7.2f%%  ", process->cpu_percent);
+        printf("%6.2f%%  ", process->cpu_percent);
     else
-        printf("측정 불가  ");
+        printf("%7s  ", "-");
     printf("%s (%s)\n", process->name, process_description(process->name));
 }
 
@@ -51,14 +71,14 @@ void report_processes(const Snapshot *snapshot)
         return;
     }
 
-    puts("       PID    작업 집합(MiB)       CPU  프로세스 이름 (종류)");
+    puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
     for (size_t i = 0; i < snapshot->process_count && i < PROCESS_LIMIT; ++i)
         report_process(&snapshot->processes[i]);
     if (snapshot->skipped || snapshot->enumeration_errors)
         printf("일부 누락 가능 (조회 중 제외 %" PRIu64 "개, 열거 오류 %" PRIu64 "건)\n",
                snapshot->skipped, snapshot->enumeration_errors);
-    puts("작업 집합은 프로세스가 RAM에 올려 둔 데이터입니다. 공유 데이터는 여러 프로세스에 표시될 수 있습니다.");
-    puts("CPU는 측정 구간의 PC 전체 처리 능력 대비 프로세스 평균 비율입니다.");
+    puts("RAM 열은 작업 집합, 즉 프로세스가 RAM에 올려 둔 데이터입니다. 공유 데이터는 여러 프로세스에 표시될 수 있습니다.");
+    puts("CPU는 측정 구간의 PC 전체 처리 능력 대비 평균 비율입니다. - 표시는 측정 불가입니다.");
 }
 
 void report_cpu(const Snapshot *snapshot)
@@ -89,7 +109,7 @@ void report_cpu(const Snapshot *snapshot)
         return;
     }
 
-    puts("       PID    작업 집합(MiB)       CPU  프로세스 이름 (종류)");
+    puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
     for (size_t i = 0; i < count; ++i)
         report_process(ranked[i]);
     puts("CPU 비율 = 늘어난 CPU 시간 ÷ (실제 경과 시간 × 논리 프로세서 수) × 100.");

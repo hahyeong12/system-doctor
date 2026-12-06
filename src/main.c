@@ -21,11 +21,13 @@ static int refresh(Snapshot *snapshot)
 static void show(const Snapshot *snapshot, char choice)
 {
     report_time(snapshot);
-    if (choice == '1' || choice == '2') {
+    if (choice == '1')
+        report_summary(snapshot);
+    if (choice == '2') {
         report_memory(snapshot);
         report_processes(snapshot);
     }
-    if (choice == '1' || choice == '3')
+    if (choice == '3')
         report_cpu(snapshot);
     if (choice == '1' || choice == '4')
         report_advice(snapshot);
@@ -38,6 +40,9 @@ int main(int argc, char *argv[])
         int status = 1;
         if (refresh(&snapshot)) {
             show(&snapshot, '1');
+            report_memory(&snapshot);
+            report_processes(&snapshot);
+            report_cpu(&snapshot);
             if (snapshot.memory_ok && snapshot.processes_ok &&
                 snapshot.cpu_count == CPU_SAMPLE_COUNT)
                 status = 0;
