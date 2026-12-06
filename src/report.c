@@ -78,21 +78,21 @@ void report_summary(const Snapshot *snapshot)
     }
 }
 
-void report_storage(const Snapshot *snapshot)
+void report_storage(const DriveInfo drives[DRIVE_COUNT])
 {
     const double gib = 1073741824.0;
     bool found = false;
     puts("\nWindows 로컬 드라이브");
     for (size_t i = 0; i < DRIVE_COUNT; ++i) {
-        const DriveInfo *drive = &snapshot->drives[i];
+        const DriveInfo *drive = &drives[i];
         LoadState state = diagnose_drive(drive);
         if (state == LOAD_UNKNOWN)
             continue;
         found = true;
         double used = 100.0 * (drive->total_bytes - drive->free_bytes) / drive->total_bytes;
         printf("  %c: %.1f%% 사용 · %s\n", (int)('A' + i), used,
-               state == LOAD_HIGH_ALL ? "남은 용량 확인" : "정상 범위");
-        printf("     전체 %.2f / 사용 %.2f / 남음 %.2f GiB\n", drive->total_bytes / gib,
+               state == LOAD_HIGH_ALL ? "주의 · 남은 용량 확인" : "정상 범위");
+        printf("     전체 %.2f GiB\n     사용 %.2f GiB · 남음 %.2f GiB\n", drive->total_bytes / gib,
                (drive->total_bytes - drive->free_bytes) / gib, drive->free_bytes / gib);
     }
     if (!found)

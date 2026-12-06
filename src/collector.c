@@ -1,17 +1,20 @@
 #include "collector.h"
 #include "runner.h"
 #include <stdio.h>
+#include <string.h>
 
 #define STRINGIFY_VALUE(value) #value
 #define STRINGIFY(value) STRINGIFY_VALUE(value)
 
 /* ASCII-only protocol; process names are hex-encoded UTF-8. No formatting tables. */
-static const char memory_script[] =
+static const char protocol_header[] =
     "$ErrorActionPreference='Stop';"
     "$ProgressPreference='SilentlyContinue';"
     "[Console]::OutputEncoding=[System.Text.Encoding]::ASCII;"
     "$inv=[System.Globalization.CultureInfo]::InvariantCulture;"
-    "[Console]::WriteLine('SD1');"
+    "[Console]::WriteLine('SD1');";
+
+static const char memory_script[] =
     "try {"
       "$os=Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop;"
       "$mem=Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Memory -ErrorAction Stop;"
@@ -143,13 +146,12 @@ static const char process_script[] =
       "};"
       "[Console]::WriteLine('PROCS|OK|'+$skipped.ToString($inv)+'|'+"
         "$enumErrors.Count.ToString($inv));"
-    "} catch { [Console]::WriteLine('PROCS|ERROR'); };"
-    "[Console]::WriteLine('END');";
+    "} catch { [Console]::WriteLine('PROCS|ERROR'); };";
 
-int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
+static const char protocol_end[] = "[Console]::WriteLine('END');";
+
+static int run_snapshot(const char *script, Snapshot *snapshot, char *error, size_t error_size)
 {
-    char script[sizeof(memory_script) + sizeof(disk_script) + sizeof(cpu_script) + sizeof(process_script)];
-    snprintf(script, sizeof(script), "%s%s%s%s", memory_script, disk_script, cpu_script, process_script);
     CommandResult result;
     if (powershell_run(script, &result, error, error_size) < 0) return -1;
     if (result.signaled || result.exit_code != 0) {
@@ -165,6 +167,43 @@ int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
         fprintf(stderr, "주의: PowerShell 진단 메시지가 발생했습니다. 결과는 일부 누락될 수 있습니다.\n");
     }
     command_result_free(&result);
-    if (status == 0) snapshot_sort(snapshot);
+    return status;
+}
+
+int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
+{
+    char script[sizeof(protocol_header) + sizeof(memory_script) + sizeof(disk_script) +
+                sizeof(cpu_script) + sizeof(process_script) + sizeof(protocol_end)];
+    snprintf(script, sizeof(script), "%s%s%s%s%s%s", protocol_header, memory_script,
+             cpu_script, process_script, disk_script, protocol_end);
+    int status = run_snapshot(script, snapshot, error, error_size);
+    if (status == 0)
+        snapshot_sort(snapshot);
+    return status;
+}
+
+int collect_disks(DriveInfo drives[DRIVE_COUNT], time_t *collected_at)
+{
+    static const char disk_only[] =
+        "$null='DoctorDiskOnly';"
+        "[Console]::WriteLine('MEM|ERROR');"
+        "[Console]::WriteLine('PROCS|ERROR');";
+    char script[sizeof(protocol_header) + sizeof(disk_script) + sizeof(disk_only) + sizeof(protocol_end)];
+    char error[256];
+    Snapshot disks = {0};
+    snprintf(script, sizeof(script), "%s%s%s%s", protocol_header, disk_script, disk_only, protocol_end);
+    if (run_snapshot(script, &disks, error, sizeof(error)) < 0)
+        return -1;
+
+    int status = -1;
+    for (size_t i = 0; i < DRIVE_COUNT; ++i) {
+        if (disks.drives[i].total_bytes) {
+            memcpy(drives, disks.drives, sizeof(disks.drives));
+            *collected_at = disks.collected_at;
+            status = 0;
+            break;
+        }
+    }
+    snapshot_free(&disks);
     return status;
 }

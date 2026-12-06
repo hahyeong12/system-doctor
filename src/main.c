@@ -14,6 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct {
+    DriveInfo drives[DRIVE_COUNT];
+    time_t collected_at;
+} StorageReading;
+
 static int refresh(Snapshot *snapshot)
 {
     char error[256];
@@ -28,11 +33,33 @@ static int refresh(Snapshot *snapshot)
     return 1;
 }
 
+static void show_latest_storage(StorageReading *reading, const Snapshot *snapshot)
+{
+    if (snapshot->collected_at > reading->collected_at) {
+        for (size_t i = 0; i < DRIVE_COUNT; ++i) {
+            if (snapshot->drives[i].total_bytes) {
+                memcpy(reading->drives, snapshot->drives, sizeof(reading->drives));
+                reading->collected_at = snapshot->collected_at;
+                break;
+            }
+        }
+    }
+    if (collect_disks(reading->drives, &reading->collected_at) < 0)
+        puts(reading->collected_at ? "저장공간 갱신 실패 · 이전 측정값입니다." :
+                                   "저장공간 갱신 실패 · 이전 측정값도 없습니다.");
+    char timestamp[64];
+    if (reading->collected_at)
+        printf("저장공간 수집 시각: %s\n", measurement_time(reading->collected_at, timestamp));
+    report_storage(reading->drives);
+}
+
 static void show(const Snapshot *snapshot, char choice)
 {
     report_time(snapshot);
-    if (choice == '1')
+    if (choice == '1') {
         report_summary(snapshot);
+        report_storage(snapshot->drives);
+    }
     if (choice == '2') {
         report_memory(snapshot);
         report_processes(snapshot);
@@ -413,7 +440,6 @@ int main(int argc, char *argv[])
             report_memory(&snapshot);
             report_processes(&snapshot);
             report_cpu(&snapshot);
-            report_storage(&snapshot);
             if (snapshot.memory_ok && snapshot.processes_ok &&
                 snapshot.cpu_count == CPU_SAMPLE_COUNT)
                 status = 0;
@@ -429,6 +455,7 @@ int main(int argc, char *argv[])
     char input[64];
     int have_snapshot = 0;
     Comparison comparison = {0};
+    StorageReading storage = {0};
     FileScan scan = {0};
     for (;;) {
         fputs("\n0. 종료\n1. 내 PC 진단 및 개선\n2. CPU / RAM 자세히 보기\n"
@@ -462,7 +489,7 @@ int main(int argc, char *argv[])
             print_comparison(&snapshot, &comparison);
             continue;
         }
-        if (choice == '1' || !have_snapshot) {
+        if (choice == '1' || (!have_snapshot && choice != '4')) {
             if (choice == '1' && have_snapshot && !comparison.action_attempted)
                 comparison = (Comparison){.before = measurement_from(&snapshot), .baseline_set = true};
             have_snapshot = refresh(&snapshot);
@@ -488,7 +515,7 @@ int main(int argc, char *argv[])
             browse_programs(&snapshot);
             break;
         case '4':
-            report_storage(&snapshot);
+            show_latest_storage(&storage, &snapshot);
             puts("D. 파일 후보만 보기 · R. 파일 후보를 보고 선택\nEnter. 돌아가기");
             fflush(stdout);
             if (read_line(input, sizeof(input)) == 1) {
