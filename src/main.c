@@ -3,6 +3,7 @@
 #include "comparison.h"
 #include "diagnosis.h"
 #include "report.h"
+#include "programs.h"
 #include "report_file.h"
 #include "storage.h"
 
@@ -35,13 +36,10 @@ static void show(const Snapshot *snapshot, char choice)
     if (choice == '2') {
         report_memory(snapshot);
         report_processes(snapshot);
-    }
-    if (choice == '2')
         report_cpu(snapshot);
-    if (choice == '1' || choice == '4')
-        report_advice(snapshot);
+    }
     if (choice == '1')
-        puts("자세한 원인과 조치는 메뉴 4에서 확인할 수 있습니다.");
+        report_advice(snapshot);
 }
 
 /* A line that exceeds the buffer is discarded in full. */
@@ -66,17 +64,82 @@ static int read_line(char *input, size_t size)
     return 1;
 }
 
-static int select_action(WindowsAction *action, FileScan *scan, size_t *selected,
-                         const Snapshot *snapshot, ProcessInfo *app)
+static void browse_programs(const Snapshot *snapshot)
+{
+    char query[128];
+    fputs("설치 프로그램 이름 또는 제작사 (Enter. 전체): ", stdout);
+    fflush(stdout);
+    if (read_line(query, sizeof(query)) == 1 && show_programs(snapshot, query) < 0)
+        puts("설치 프로그램 등록 정보를 읽지 못했습니다.");
+}
+
+static void inspect_process(const Snapshot *snapshot)
 {
     char input[64];
-    puts("\n개선 도구\n  A. Windows 시작 프로그램 설정 열기"
-         "\n  B. Windows 작업 관리자 열기"
-         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  E. 지원되는 앱에 정상 종료 요청\n  F. 현재 사용자 시작 항목 보기\n  Enter. 돌아가기");
-    fputs("선택: ", stdout);
+    fputs("주의사항을 볼 PID (Enter. 돌아가기): ", stdout);
     fflush(stdout);
-    if (read_line(input, sizeof(input)) != 1)
+    if (read_line(input, sizeof(input)) != 1 || !input[0] ||
+        strspn(input, "0123456789") != strlen(input))
+        return;
+    errno = 0;
+    unsigned long pid = strtoul(input, NULL, 10);
+    if (!errno && pid <= UINT32_MAX) {
+        for (size_t i = 0; i < snapshot->process_count; ++i) {
+            const ProcessInfo *process = &snapshot->processes[i];
+            if (process->pid != pid)
+                continue;
+            printf("%s · %s\n%s\n", process->name, process_description(process->name),
+                   process_caution(process->name));
+            if (app_is_candidate(process))
+                puts("앱을 닫으려면 메뉴 1에서 E를 선택하세요.");
+            return;
+        }
+    }
+    puts("최근 조회 목록에 없는 PID입니다.");
+}
+
+static char preferred_app_order(const Snapshot *snapshot)
+{
+    LoadState cpu = diagnose_cpu(snapshot);
+    return cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME ? 'C' : 'R';
+}
+
+static bool scan_candidates(FileScan *scan)
+{
+    puts("Windows 기본 다운로드 폴더를 읽기 전용으로 확인합니다.");
+    fflush(stdout);
+    if (scan_downloads(scan) == 0)
+        return true;
+    puts("다운로드 폴더 검사 실패. 이전 목록은 유지됩니다.");
+    return false;
+}
+
+static int select_action(WindowsAction *action, FileScan *scan, size_t *selected,
+                         const Snapshot *snapshot, ProcessInfo *app, char preset)
+{
+    char input[64];
+    if (preset) {
+        input[0] = preset;
+        input[1] = '\0';
+    } else {
+        puts("\n어떤 항목을 살펴볼까요?"
+             "\n  D. 다운로드 파일 확인 및 휴지통 이동"
+             "\n  E. 지원 앱 확인 및 정상 종료 요청"
+             "\n  P. 설치 프로그램 확인"
+             "\n  A. Windows 시작 프로그램 설정 열기"
+             "\n  F. 현재 사용자 시작 항목 읽기"
+             "\n  B. Windows 작업 관리자 열기"
+             "\n  C. 전용 테스트 프로세스 종료 시연"
+             "\n  Enter. 메인 메뉴로");
+        fputs("선택: ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1)
+            return 0;
+    }
+    if (!strcmp(input, "P") || !strcmp(input, "p")) {
+        browse_programs(snapshot);
         return 0;
+    }
     if (!strcmp(input, "A") || !strcmp(input, "a")) {
         *action = ACTION_STARTUP_SETTINGS;
     } else if (!strcmp(input, "B") || !strcmp(input, "b")) {
@@ -92,11 +155,11 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
         }
         *action = ACTION_TEST_PROCESS;
     } else if (!strcmp(input, "D") || !strcmp(input, "d")) {
-        if (!scan->count) {
-            puts("메뉴 3에서 다운로드 후보를 먼저 검색하세요.");
+        if (!scan->root[0] && !scan_candidates(scan))
             return 0;
-        }
         print_candidates(scan);
+        if (!scan->count)
+            return 0;
         fputs("파일 번호 (Enter. 취소): ", stdout);
         fflush(stdout);
         if (read_line(input, sizeof(input)) != 1 || !input[0])
@@ -121,17 +184,22 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
         *selected = index - 1;
         *action = ACTION_RECYCLE_FILE;
     } else if (!strcmp(input, "E") || !strcmp(input, "e")) {
-        size_t displayed = 0;
-        for (size_t i = 0; i < snapshot->process_count && displayed < PROCESS_LIMIT; ++i) {
-            const ProcessInfo *candidate = &snapshot->processes[i];
+        const ProcessInfo *by_cpu[PROCESS_LIMIT];
+        size_t cpu_count = top_cpu_processes(snapshot, by_cpu), displayed = 0;
+        const ProcessInfo *candidates[PROCESS_LIMIT];
+        bool cpu_first = preferred_app_order(snapshot) == 'C';
+        puts(cpu_first ? "CPU 상위부터 확인합니다." : "RAM 상위부터 확인합니다.");
+        for (size_t i = 0; displayed < PROCESS_LIMIT &&
+             i < (cpu_first ? cpu_count : snapshot->process_count); ++i) {
+            const ProcessInfo *candidate = cpu_first ? by_cpu[i] : &snapshot->processes[i];
             if (!app_is_candidate(candidate))
                 continue;
+            candidates[displayed++] = candidate;
             printf("  PID %" PRIu32 " · %s · RAM %.2f MiB", candidate->pid, candidate->name,
                    candidate->working_set / 1048576.0);
             if (candidate->cpu_ok)
                 printf(" · CPU %.2f%%", candidate->cpu_percent);
             putchar('\n');
-            ++displayed;
         }
         if (!displayed) {
             puts("지원 앱을 확인하려면 메뉴 1에서 진단하세요.");
@@ -146,14 +214,9 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
         unsigned long pid = strtoul(input, NULL, 10);
         if (errno || !pid || pid > UINT32_MAX)
             return 0;
-        displayed = 0;
-        for (size_t i = 0; i < snapshot->process_count && displayed < PROCESS_LIMIT; ++i) {
-            const ProcessInfo *candidate = &snapshot->processes[i];
-            if (!app_is_candidate(candidate))
-                continue;
-            ++displayed;
-            if (candidate->pid == pid) {
-                *app = *candidate;
+        for (size_t i = 0; i < displayed; ++i) {
+            if (candidates[i]->pid == pid) {
+                *app = *candidates[i];
                 break;
             }
         }
@@ -165,6 +228,7 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
                app->name, app->pid, app->working_set / 1048576.0);
         if (app->cpu_ok)
             printf("최근 CPU %.2f%%\n", app->cpu_percent);
+        printf("역할: %s\n%s\n", process_description(app->name), process_caution(app->name));
         fputs("창 닫기를 요청하려면 CLOSE를 입력하세요 (기본값은 취소): ", stdout);
         fflush(stdout);
         if (read_line(input, sizeof(input)) != 1 || strcmp(input, "CLOSE")) {
@@ -235,6 +299,77 @@ static void print_comparison(const Snapshot *snapshot, const Comparison *compari
         puts("비교 결과를 표시하지 못했습니다.");
 }
 
+static void run_guided_action(Snapshot *snapshot, int *have_snapshot, Comparison *comparison,
+                              FileScan *scan, char preset)
+{
+    WindowsAction action;
+    size_t selected = 0;
+    ProcessInfo app = {0};
+    if (!select_action(&action, scan, &selected, snapshot, &app, preset))
+        return;
+
+    if (action == ACTION_TASK_MANAGER || action == ACTION_STARTUP_SETTINGS) {
+        /* Opening an information screen is not a measured change. */
+        perform_action(action, snapshot);
+        return;
+    }
+
+    puts("조치 직전의 RAM·CPU·저장공간을 측정합니다.");
+    *have_snapshot = refresh(snapshot);
+    *comparison = (Comparison){
+        .before = measurement_from(snapshot), .baseline_set = true,
+        .action_attempted = true, .action = action
+    };
+    if (action == ACTION_RECYCLE_FILE) {
+        comparison->action_success = recycle_candidate(scan, selected) == 0;
+        puts(comparison->action_success ? "파일을 휴지통으로 이동했습니다." :
+             "휴지통 이동을 확인하지 못했습니다. 경로 또는 파일이 변경되었을 수 있습니다.");
+        *scan = (FileScan){0};
+    } else if (action == ACTION_CLOSE_APP) {
+        AppCloseResult result = close_user_app(&app);
+        comparison->action_success = result == APP_EXITED;
+        comparison->action_pending = result == APP_REQUESTED;
+        puts(result == APP_EXITED ? "앱이 정상 종료됐습니다." :
+             result == APP_REQUESTED ? "창 닫기를 요청했지만 아직 종료되지 않았습니다." :
+             "창 닫기 요청을 거부했거나 보내지 못했습니다.");
+    } else {
+        comparison->action_success = perform_action(action, snapshot);
+    }
+    puts("작업 이후 상태를 다시 측정합니다.");
+    fflush(stdout);
+    *have_snapshot = refresh(snapshot);
+    comparison->after_attempted = true;
+    print_comparison(snapshot, comparison);
+}
+
+static void recommend(const Snapshot *snapshot)
+{
+    bool low_disk = false;
+    for (size_t i = 0; i < DRIVE_COUNT; ++i)
+        low_disk |= diagnose_drive(&snapshot->drives[i]) == LOAD_HIGH_ALL;
+    if (low_disk)
+        puts("추천 D · 용량이 부족한 드라이브를 확인하세요. 파일 후보는 기본 다운로드 폴더에서 찾아볼 수 있습니다.");
+    LoadState cpu = diagnose_cpu(snapshot);
+    bool app_relevant = diagnose_memory(snapshot) == LOAD_HIGH_ALL ||
+                        cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME;
+    if (app_relevant) {
+        char resource = preferred_app_order(snapshot);
+        const ProcessInfo *by_cpu[PROCESS_LIMIT];
+        size_t count = resource == 'C' ? top_cpu_processes(snapshot, by_cpu) : snapshot->process_count;
+        for (size_t i = 0; i < count && i < PROCESS_LIMIT; ++i) {
+            const ProcessInfo *app = resource == 'C' ? by_cpu[i] : &snapshot->processes[i];
+            if (app_is_candidate(app)) {
+                printf("추천 E · %s (PID %" PRIu32 ")에서 진행 중인 작업이 있는지 확인하세요.\n",
+                       app->name, app->pid);
+                return;
+            }
+        }
+        puts("추천 B · 작업 관리자에서 사용량 상위 항목과 현재 작업을 확인하세요.");
+    } else if (!low_disk) {
+        puts("선택 점검 · 원한다면 다운로드 파일(D)이나 설치 프로그램(P)을 확인할 수 있습니다.");
+    }
+}
+
 static void save_current_report(const Snapshot *snapshot, const Comparison *comparison)
 {
     char filename[128];
@@ -296,70 +431,22 @@ int main(int argc, char *argv[])
     Comparison comparison = {0};
     FileScan scan = {0};
     for (;;) {
-        fputs("\n0. 종료\n1. 내 PC 종합 진단\n2. CPU·메모리 상세 분석\n"
-              "3. 저장공간 및 정리 후보 분석\n4. 문제 원인과 해결 방법\n5. 개선 작업 실행\n6. 개선 전후 비교\n7. 결과 보고서 저장\n선택: ", stdout);
+        fputs("\n0. 종료\n1. 내 PC 진단 및 개선\n2. CPU / RAM 자세히 보기\n"
+              "3. 설치 프로그램 살펴보기\n4. 파일 및 저장공간 살펴보기\n"
+              "5. 이전 진단과 비교하기\n6. 진단 보고서 저장\n선택: ", stdout);
         fflush(stdout);
         int line_status = read_line(input, sizeof(input));
-        if (line_status == 0)
+        if (!line_status)
             break;
-        if (line_status < 0) {
+        if (line_status < 0 || input[0] < '0' || input[0] > '6' || input[1] != '\0') {
             puts("표시된 메뉴 번호를 입력하세요.");
             continue;
         }
         char choice = input[0];
-        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '7') {
-            puts("표시된 메뉴 번호를 입력하세요.");
-            continue;
-        }
         if (choice == '0')
             break;
+
         if (choice == '5') {
-            WindowsAction action;
-            size_t selected = 0;
-            ProcessInfo app = {0};
-            if (select_action(&action, &scan, &selected, &snapshot, &app)) {
-                puts("조치 직전의 RAM·CPU·저장공간을 측정합니다.");
-                have_snapshot = refresh(&snapshot);
-                comparison = (Comparison){
-                    .before = measurement_from(&snapshot),
-                    .baseline_set = true,
-                    .action_attempted = true,
-                    .action = action
-                };
-                if (action == ACTION_RECYCLE_FILE) {
-                    comparison.action_success = recycle_candidate(&scan, selected) == 0;
-                    puts(comparison.action_success ? "파일을 휴지통으로 이동했습니다." :
-                         "휴지통 이동을 확인하지 못했습니다. 경로 또는 파일이 변경되었을 수 있습니다.");
-                    scan.count = 0;
-                } else if (action == ACTION_CLOSE_APP) {
-                    AppCloseResult result = close_user_app(&app);
-                    comparison.action_success = result == APP_EXITED;
-                    comparison.action_pending = result == APP_REQUESTED;
-                    puts(result == APP_EXITED ? "앱이 정상 종료됐습니다." :
-                         result == APP_REQUESTED ? "창 닫기를 요청했지만 아직 종료되지 않았습니다." :
-                         "창 닫기 요청을 거부했거나 보내지 못했습니다.");
-                } else {
-                    comparison.action_success = perform_action(action, &snapshot);
-                }
-                puts("조치 결과를 비교하려면 메뉴 6을 선택하세요.");
-            }
-            continue;
-        }
-        if (choice == '3') {
-            if (!have_snapshot)
-                have_snapshot = refresh(&snapshot);
-            report_storage(&snapshot);
-            puts("기본 다운로드 폴더 바로 아래만 읽습니다. 검사하려면 D (Enter. 돌아가기).");
-            fflush(stdout);
-            if (read_line(input, sizeof(input)) == 1 && (!strcmp(input, "D") || !strcmp(input, "d"))) {
-                if (scan_downloads(&scan) == 0)
-                    print_candidates(&scan);
-                else
-                    puts("다운로드 폴더 검사 실패. 이전 목록은 유지됩니다.");
-            }
-            continue;
-        }
-        if (choice == '6') {
             if (!comparison.baseline_set && !have_snapshot) {
                 have_snapshot = refresh(&snapshot);
                 if (!have_snapshot)
@@ -375,19 +462,49 @@ int main(int argc, char *argv[])
             print_comparison(&snapshot, &comparison);
             continue;
         }
-        if (!have_snapshot || choice == '1') {
+        if (choice == '1' || !have_snapshot) {
+            if (choice == '1' && have_snapshot && !comparison.action_attempted)
+                comparison = (Comparison){.before = measurement_from(&snapshot), .baseline_set = true};
             have_snapshot = refresh(&snapshot);
             comparison.after_attempted = comparison.baseline_set;
         }
-        if (choice == '7') {
+        switch (choice) {
+        case '1':
+            if (have_snapshot) {
+                show(&snapshot, '1');
+                recommend(&snapshot);
+            } else {
+                puts("확인 필요 · Windows 측정값을 가져오지 못했습니다.");
+            }
+            run_guided_action(&snapshot, &have_snapshot, &comparison, &scan, 0);
+            break;
+        case '2':
+            if (have_snapshot) {
+                show(&snapshot, '2');
+                inspect_process(&snapshot);
+            }
+            break;
+        case '3':
+            browse_programs(&snapshot);
+            break;
+        case '4':
+            report_storage(&snapshot);
+            puts("D. 파일 후보만 보기 · R. 파일 후보를 보고 선택\nEnter. 돌아가기");
+            fflush(stdout);
+            if (read_line(input, sizeof(input)) == 1) {
+                if ((!strcmp(input, "D") || !strcmp(input, "d")) && scan_candidates(&scan))
+                    print_candidates(&scan);
+                else if (!strcmp(input, "R") || !strcmp(input, "r"))
+                    run_guided_action(&snapshot, &have_snapshot, &comparison, &scan, 'D');
+            }
+            break;
+        case '6':
             if (have_snapshot)
                 save_current_report(&snapshot, &comparison);
             else
                 puts("저장할 진단 결과가 없습니다.");
-            continue;
+            break;
         }
-        if (have_snapshot)
-            show(&snapshot, choice);
     }
     snapshot_free(&snapshot);
     return ferror(stdin) ? 1 : 0;

@@ -15,7 +15,7 @@ printf 'PROCS|OK|0|0\r\nEND\r\n'
 MOCK
 chmod +x "$tmp/powershell.exe"
 export PATH="$tmp:$PATH"
-output=$(printf 'invalid\n1\n2\n1\n2\n0\n' | ./system-doctor)
+output=$(printf 'invalid\n1\n\n2\n\n1\n\n2\n\n0\n' | ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c '수집 시각')" -eq 4 ]
 [ "$(printf '%s\n' "$output" | grep -c '메모리 압박 가능성이 있습니다')" -eq 2 ]
 [ "$(printf '%s\n' "$output" | grep -c '표시된 메뉴 번호를 입력하세요')" -eq 1 ]

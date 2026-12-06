@@ -9,7 +9,7 @@ cat > "$tmp/powershell.exe" <<'MOCK'
 #!/bin/sh
 for script do :; done
 case "$script" in
-    *ms-settings:startupapps*) printf 'ACT|OPEN\r\n'; exit ;;
+    *'Start-Sleep -Seconds 30'*) printf 'ACT|STOP|1234\r\n'; exit ;;
 esac
 
 n=0
@@ -19,7 +19,7 @@ fi
 printf '%s\n' "$((n+1))" > "$SD_COMPARE_DIR/count"
 printf 'SD1\n'
 case "$n" in
-    0) printf 'DISK|C|107374182400|10737418240|1\nMEM|OK|8388608|4194304\nCPU|500|1000\nCPU|500|1000\nCPU|500|1000\n' ;;
+    -1|0) printf 'DISK|C|107374182400|10737418240|1\nMEM|OK|8388608|4194304\nCPU|500|1000\nCPU|500|1000\nCPU|500|1000\n' ;;
     1) printf 'DISK|C|107374182400|11811160064|1\nMEM|OK|8388608|5242880\nCPU|750|1000\nCPU|750|1000\nCPU|750|1000\n' ;;
     2) printf 'DISK|C|107374182400|11811160064|2\nMEM|OK|8388608|3145728\nCPU|750|1000\nCPU|ERROR\nCPU|750|1000\n' ;;
     3) printf 'MEM|ERROR\nCPU|600|1000\nCPU|600|1000\nCPU|600|1000\n' ;;
@@ -37,7 +37,8 @@ for offset in -1 0 1 2 3 4 5; do
     utc=$(date -u -d "$offset seconds" '+%Y%m%dT%H%M%SZ')
     printf 'reserved\n' > "reports/system-doctor-$utc-000.txt"
 done
-printf '5\nA\n7\n6\n7\n6\n7\n6\n7\n0\n' |
+printf '%s\n' -1 > count
+printf '1\nC\nTEST\n6\n5\n6\n5\n6\n6\n0\n' |
     "$project/system-doctor" > output
 
 grep -Eq 'RAM GiB +4.00 +5.00 +[+]1.00' output
@@ -62,7 +63,7 @@ for path in $paths; do
     fi
 done
 first_report=$(printf '%s\n' "$paths" | head -n 1)
-grep -q '시작 프로그램 화면 열기 요청 완료' "$first_report"
+grep -q '전용 테스트 프로세스 종료 확인' "$first_report"
 for path in reports/*-000.txt; do
     [ "$(cat "$path")" = reserved ]
 done
@@ -76,7 +77,7 @@ for directory in link-case open-case; do
         mkdir -m 755 "$directory/reports"
     fi
     printf '0\n' > count
-    (cd "$directory"; printf '7\n0\n' | "$project/system-doctor") > output
+    (cd "$directory"; printf '6\n0\n' | "$project/system-doctor") > output
     grep -q '보고서를 저장하지 못했습니다' output
 done
 [ -z "$(ls -A target)" ]

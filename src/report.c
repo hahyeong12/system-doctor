@@ -9,6 +9,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 
 static void gauge(double value, double scale, unsigned width)
 {
@@ -48,11 +49,11 @@ void report_summary(const Snapshot *snapshot)
         disk_known |= snapshot->drives[i].total_bytes != 0;
     }
     if (ram == LOAD_HIGH_ALL || cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME || disk_low)
-        puts("\n상태: 확인이 필요한 자원이 있습니다.");
+        puts("\n상태: 주의 · 자원 사용량을 확인하세요.");
     else if (ram == LOAD_UNKNOWN || cpu == LOAD_UNKNOWN || !disk_known)
-        puts("\n상태: 일부 측정값을 확인하지 못했습니다.");
+        puts("\n상태: 확인 필요 · 일부 측정값이 없습니다.");
     else
-        puts("\n상태: 이번 측정에서 RAM·CPU·저장공간 이상 기준에 해당하지 않습니다.");
+        puts("\n상태: 정상 · 이번 측정에서 문제 징후가 없습니다.");
     if (snapshot->cpu_count == CPU_SAMPLE_COUNT) {
         double total = 0;
         for (size_t i = 0; i < snapshot->cpu_count; ++i)
@@ -112,6 +113,12 @@ void report_memory(const Snapshot *snapshot)
            snapshot_usage(snapshot));
 }
 
+static bool narrow_view(void)
+{
+    struct winsize size;
+    return ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col && size.ws_col <= 56;
+}
+
 static void report_process(const ProcessInfo *process, double value, double scale)
 {
     printf("%10" PRIu32 " %12.2f  ", process->pid,
@@ -120,10 +127,13 @@ static void report_process(const ProcessInfo *process, double value, double scal
         printf("%6.2f%%  ", process->cpu_percent);
     else
         printf("%7s  ", "-");
-    printf("%s (%s)\n", process->name, process_description(process->name));
-    fputs("    ", stdout);
-    gauge(value, scale, 10);
-    printf(" %s\n", process_caution(process->name));
+    if (narrow_view())
+        printf("\n  %s\n  %s\n", process->name, process_description(process->name));
+    else
+        printf("%s (%s)\n", process->name, process_description(process->name));
+    fputs("  ", stdout);
+    gauge(value, scale, 8);
+    putchar('\n');
 }
 
 void report_processes(const Snapshot *snapshot)
@@ -134,7 +144,8 @@ void report_processes(const Snapshot *snapshot)
         return;
     }
 
-    puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
+    puts("       PID     RAM(MiB)      CPU");
+    puts("  막대: 이 목록의 1위 대비 상대 크기");
     for (size_t i = 0; i < snapshot->process_count && i < PROCESS_LIMIT; ++i)
         report_process(&snapshot->processes[i], snapshot->processes[i].working_set,
                        snapshot->processes[0].working_set);
@@ -177,7 +188,8 @@ void report_cpu(const Snapshot *snapshot)
         return;
     }
 
-    puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
+    puts("       PID     RAM(MiB)      CPU");
+    puts("  막대: 이 목록의 1위 대비 상대 크기");
     for (size_t i = 0; i < count; ++i)
         report_process(ranked[i], ranked[i]->cpu_percent, ranked[0]->cpu_percent);
     puts("CPU 비율 = 늘어난 CPU 시간 ÷ (실제 경과 시간 × 논리 프로세서 수) × 100.");
@@ -244,7 +256,7 @@ void report_advice(const Snapshot *snapshot)
         puts("이번 RAM과 CPU 측정 결과로는 별도의 개선 조치가 필요해 보이지 않습니다.");
     for (size_t i = 0; i < DRIVE_COUNT; ++i) {
         if (diagnose_drive(&snapshot->drives[i]) == LOAD_HIGH_ALL)
-            printf("저장공간 %c: 남은 용량이 5 GiB 또는 전체의 10%% 미만입니다. 메뉴 3에서 큰 파일을 살펴보세요.\n",
+            printf("저장공간 %c: 남은 용량이 5 GiB 또는 전체의 10%% 미만입니다. 메뉴 4에서 큰 파일을 살펴보세요.\n",
                    (int)('A' + i));
     }
     if (memory == LOAD_HIGH_ALL)

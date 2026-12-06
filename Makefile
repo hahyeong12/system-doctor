@@ -29,6 +29,7 @@ test: system-doctor build/test_core
 	sh tests/test_comparison.sh
 	sh tests/test_storage.sh
 	sh tests/test_terminal.sh
+	sh tests/test_guided.sh
 
 test-live: system-doctor
 	sh tests/test_live.sh

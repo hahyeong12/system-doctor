@@ -46,15 +46,15 @@ SD_SCAN=empty ./system-doctor --scan-downloads > "$tmp/output"
 grep -q '정리 후보가 없습니다' "$tmp/output"
 if SD_SCAN=deny ./system-doctor --scan-downloads > "$tmp/output"; then exit 1; fi
 
-printf '3\nD\n5\nD\n1\n\n0\n' | ./system-doctor > "$tmp/output"
+printf '4\nD\n1\nD\n1\n\n0\n' | ./system-doctor > "$tmp/output"
 grep -q '파일 정리를 취소했습니다' "$tmp/output"
 grep -q 'C: .*남은 용량 확인' "$tmp/output"
 grep -q 'D: .*정상 범위' "$tmp/output"
 [ ! -e "$tmp/requests" ]
 
-printf '3\nD\n5\nD\n1\nRECYCLE\n0\n' | ./system-doctor > "$tmp/output"
+printf '4\nD\n1\nD\n1\nRECYCLE\n0\n' | ./system-doctor > "$tmp/output"
 grep -q '파일을 휴지통으로 이동했습니다' "$tmp/output"
-printf '3\nD\n5\nD\n1\nRECYCLE\n0\n' | SD_RECYCLE=failed ./system-doctor > "$tmp/output"
+printf '4\nD\n1\nD\n1\nRECYCLE\n0\n' | SD_RECYCLE=failed ./system-doctor > "$tmp/output"
 grep -q '휴지통 이동을 확인하지 못했습니다' "$tmp/output"
 [ "$(wc -l < "$tmp/requests")" -eq 2 ]
 printf '저장공간·다운로드 스캔·휴지통 승인 및 실패 테스트 통과\n'

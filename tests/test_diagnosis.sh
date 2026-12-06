@@ -7,7 +7,7 @@ cat > "$tmp/powershell.exe" <<'MOCK'
 #!/bin/sh
 printf 'SD1\n'
 case "$SD_CASE" in
-    low_ram) printf 'MEM|OK|8388608|1048575\n' ;;
+    low_ram|defender_ram) printf 'MEM|OK|8388608|1048575\n' ;;
     high_ram) printf 'MEM|OK|20971520|2097152\n' ;;
     failed) printf 'MEM|ERROR\nCPU|ERROR\nPROCS|ERROR\nEND\n'; exit ;;
     *) printf 'MEM|OK|8388608|4194304\n' ;;
@@ -23,7 +23,11 @@ printf 'PROC|7|2097152|4348524F4D45|100|1000\n'
 printf 'PROC|9|1048576|6D7973716C64|800|1000\n'
 printf 'PROC|3|3145728|766D6D656D57534C|0|0\n'
 printf 'PROC|2|4194304|436F6465|0|1000\n'
-printf 'PROC|15|3145728|4D734D70456E67|0|0\n'
+if [ "$SD_CASE" = defender_ram ]; then
+    printf 'PROC|15|8388608|4D734D70456E67|0|0\n'
+else
+    printf 'PROC|15|3145728|4D734D70456E67|0|0\n'
+fi
 printf 'PROCS|OK|0|0\nEND\n'
 MOCK
 chmod +x "$tmp/powershell.exe"
@@ -35,7 +39,8 @@ grep -q 'CHROME (Google Chrome 웹 브라우저)' "$tmp/result"
 grep -q 'vmmemWSL (WSL Linux 가상 환경)' "$tmp/result"
 grep -q 'Code (Visual Studio Code 편집기)' "$tmp/result"
 grep -q 'MsMpEng (Windows 보안 · Microsoft Defender)' "$tmp/result"
-grep -q '종료하거나 보호 기능을 끄지 마세요' "$tmp/result"
+SD_CASE=defender_ram ./system-doctor --once > "$tmp/defender"
+grep -q '종료하거나 보호 기능을 끄지 마세요' "$tmp/defender"
 grep -q -e '- *vmmemWSL' "$tmp/result"
 grep -q '0.00% *Code' "$tmp/result"
 
@@ -67,7 +72,7 @@ for SD_CASE in partial failed; do
     fi
 done
 
-output=$(printf '2\n4\n1\n0\n' | SD_CASE=normal ./system-doctor)
+output=$(printf '2\n15\n1\n\n0\n' | SD_CASE=normal ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 시스템 진단 중')" -eq 2 ]
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 1 ]
 printf 'CPU·RAM 진단 규칙 및 메뉴 테스트 통과\n'

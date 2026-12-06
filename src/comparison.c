@@ -85,7 +85,11 @@ static void append_row(char *text, size_t capacity, size_t *used, const char *la
     char left[32], right[32], change[32];
     snprintf(left, sizeof(left), "%.2f%s", before, unit);
     snprintf(right, sizeof(right), "%.2f%s", after, unit);
-    snprintf(change, sizeof(change), "%+.2f%s", after - before, delta_unit);
+    double delta = after - before;
+    if (delta > -0.005 && delta < 0.005)
+        snprintf(change, sizeof(change), "0.00%s", delta_unit);
+    else
+        snprintf(change, sizeof(change), "%+.2f%s", delta, delta_unit);
     append(text, capacity, used, "%-10s %12s %12s %12s\n", label, left, right, change);
 }
 
@@ -99,7 +103,7 @@ int format_comparison(char *text, size_t size, const Comparison *comparison,
     char before_time[64], after_time[64];
     const Measurement *before = &comparison->before;
     if (!comparison->after_attempted)
-        return snprintf(text, size, "조치: %s\n첫 측정: %s\n전후 비교: 메뉴 6에서 다시 측정하세요.\n",
+        return snprintf(text, size, "조치: %s\n첫 측정: %s\n전후 비교: 메뉴 5에서 다시 측정하세요.\n",
                         action_description(comparison), measurement_time(before->collected_at, before_time));
 
     size_t used = 0;

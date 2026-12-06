@@ -46,39 +46,40 @@ if [ "${1:-}" = --check-windows-syntax ]; then
 fi
 export PATH="$tmp:$PATH"
 
-printf '5\nC\n\n5\nC\nTEST\000x\n0\n' | ./system-doctor > "$tmp/output"
+printf '1\nC\n\n1\nC\nTEST\000x\n0\n' | ./system-doctor > "$tmp/output"
 [ "$(grep -c '테스트 조치를 취소했습니다' "$tmp/output")" -eq 2 ]
 [ ! -e "$tmp/requests" ]
-printf '5\nC\n' | ./system-doctor > "$tmp/output"
+printf '1\nC\n' | ./system-doctor > "$tmp/output"
 grep -q '테스트 조치를 취소했습니다' "$tmp/output"
 [ ! -e "$tmp/requests" ]
 
-printf '1\n5\nA\n5\nB\n5\nC\nTEST\n0\n' | ./system-doctor > "$tmp/output"
+printf '1\nA\n1\nB\n1\nC\nTEST\n0\n' | ./system-doctor > "$tmp/output"
 [ "$(cat "$tmp/requests")" = "$(printf 'startup\ntaskmgr\ntest')" ]
 grep -q 'Code (PID 42)' "$tmp/output"
 [ "$(grep -c 'Windows에 화면 열기를 요청했습니다' "$tmp/output")" -eq 2 ]
 grep -q '전용 테스트 프로세스 종료를 확인했습니다 (PID 1234)' "$tmp/output"
 
 for reply in fail invalid; do
-    printf '5\nC\nTEST\n0\n' | SD_ACTION_REPLY="$reply" ./system-doctor > "$tmp/output"
+    printf '1\nC\nTEST\n0\n' | SD_ACTION_REPLY="$reply" ./system-doctor > "$tmp/output"
     grep -q '테스트 프로세스 종료를 확인하지 못했습니다' "$tmp/output"
 done
 before=$(wc -l < "$tmp/requests")
-printf '1\n5\nE\n42\n\n5\nE\n999\n0\n' | ./system-doctor > "$tmp/output"
+printf '1\nE\n42\n\n1\nE\n999\n0\n' | ./system-doctor > "$tmp/output"
 grep -q '앱 종료 요청을 취소했습니다' "$tmp/output"
 grep -q '표시된 PID만 선택' "$tmp/output"
 [ "$(wc -l < "$tmp/requests")" -eq "$before" ]
 for reply in EXITED REQUESTED DENIED; do
-    printf '1\n5\nE\n42\nCLOSE\n0\n' | SD_CLOSE_REPLY="$reply" ./system-doctor > "$tmp/output"
+    printf '1\nE\n42\nCLOSE\n0\n' | SD_CLOSE_REPLY="$reply" ./system-doctor > "$tmp/output"
+    grep -q '전후 비교' "$tmp/output"
     case "$reply" in
         EXITED) grep -q '앱이 정상 종료됐습니다' "$tmp/output" ;;
         REQUESTED) grep -q '아직 종료되지 않았습니다' "$tmp/output" ;;
         DENIED) grep -q '창 닫기 요청을 거부했거나' "$tmp/output" ;;
     esac
 done
-printf '5\nF\n0\n' | ./system-doctor > "$tmp/output"
+printf '1\nF\n0\n' | ./system-doctor > "$tmp/output"
 grep -q 'Run: Demo' "$tmp/output"
-printf '5\nF\n0\n' | SD_STARTUP=failed ./system-doctor > "$tmp/output"
+printf '1\nF\n0\n' | SD_STARTUP=failed ./system-doctor > "$tmp/output"
 grep -q '시작 항목을 조회하지 못했습니다' "$tmp/output"
 printf '모의 Windows 조치 요청·취소·종료 확인 테스트 통과\n'
 
