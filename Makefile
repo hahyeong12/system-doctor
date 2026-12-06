@@ -57,3 +57,8 @@ build/actions.o: build/close_app_script.h
 .PHONY: test-close-live
 test-close-live: system-doctor
 	./system-doctor --test-close-dummy
+
+build/programs_script.h: windows/programs.ps1 | build
+	od -An -v -tu1 $< | awk '{for (i=1; i<=NF; i++) printf "%s,", $$i; print ""}' > $@
+
+build/programs.o: build/programs_script.h
