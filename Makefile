@@ -25,9 +25,11 @@ test: system-doctor build/test_core
 	./build/test_core
 	sh tests/test_menu.sh
 	sh tests/test_diagnosis.sh
+	sh tests/test_actions.sh
 
 test-live: system-doctor
 	sh tests/test_live.sh
+	sh tests/test_actions.sh --check-windows-syntax
 
 clean:
 	rm -rf build system-doctor

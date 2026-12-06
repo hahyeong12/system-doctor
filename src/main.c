@@ -1,6 +1,9 @@
+#include "actions.h"
 #include "collector.h"
+#include "diagnosis.h"
 #include "report.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,6 +36,97 @@ static void show(const Snapshot *snapshot, char choice)
         report_advice(snapshot);
 }
 
+/* A line that exceeds the buffer is discarded in full. */
+static int read_line(char *input, size_t size)
+{
+    size_t length = 0;
+    int invalid = 0;
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF) {
+        if (c == '\0' || length == size - 1)
+            invalid = 1;
+        else
+            input[length++] = (char)c;
+    }
+    if (invalid)
+        return -1;
+    if (c == EOF && length == 0)
+        return 0;
+    if (length && input[length - 1] == '\r')
+        --length;
+    input[length] = '\0';
+    return 1;
+}
+
+static int select_action(WindowsAction *action)
+{
+    char input[64];
+    puts("\n개선 도구\n  A. Windows 시작 프로그램 설정 열기"
+         "\n  B. Windows 작업 관리자 열기"
+         "\n  C. 전용 테스트 프로세스 종료 시연\n  Enter. 돌아가기");
+    fputs("선택: ", stdout);
+    fflush(stdout);
+    if (read_line(input, sizeof(input)) != 1)
+        return 0;
+    if (!strcmp(input, "A") || !strcmp(input, "a")) {
+        *action = ACTION_STARTUP_SETTINGS;
+    } else if (!strcmp(input, "B") || !strcmp(input, "b")) {
+        *action = ACTION_TASK_MANAGER;
+    } else if (!strcmp(input, "C") || !strcmp(input, "c")) {
+        puts("30초 뒤 자체 종료되는 전용 PowerShell 테스트를 새로 실행하고 즉시 강제 종료합니다.");
+        puts("강제 종료는 저장 기회를 주지 않는 조치입니다. 이 시연의 대상에는 사용자 작업이 없습니다.");
+        fputs("실행하려면 TEST를 입력하세요 (기본값은 취소): ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1 || strcmp(input, "TEST")) {
+            puts("테스트 조치를 취소했습니다.");
+            return 0;
+        }
+        *action = ACTION_TEST_PROCESS;
+    } else {
+        if (*input)
+            puts("A, B 또는 C를 입력하세요.");
+        return 0;
+    }
+    return 1;
+}
+
+static void task_manager_targets(const Snapshot *snapshot)
+{
+    if (snapshot->processes_ok) {
+        const ProcessInfo *first = &snapshot->processes[0];
+        printf("메모리 목록의 첫 항목: %s (PID %" PRIu32 ")\n", first->name, first->pid);
+    }
+    const ProcessInfo *ranked[PROCESS_LIMIT];
+    if (top_cpu_processes(snapshot, ranked)) {
+        const ProcessInfo *first = ranked[0];
+        printf("CPU 목록의 첫 항목: %s (PID %" PRIu32 ")\n", first->name, first->pid);
+    }
+    puts("작업 관리자의 세부 정보에서 이름과 PID를 함께 확인하세요. 진단 이후에는 PID가 달라질 수 있습니다.");
+}
+
+static int perform_action(WindowsAction action, const Snapshot *snapshot)
+{
+    if (action == ACTION_STARTUP_SETTINGS)
+        puts("로그인할 때 자동으로 실행할 필요가 없는지 먼저 확인하고, 원하는 항목만 Windows에서 직접 변경하세요.");
+    else if (action == ACTION_TASK_MANAGER)
+        task_manager_targets(snapshot);
+
+    uint32_t pid;
+    if (windows_action(action, &pid) < 0) {
+        if (action == ACTION_TEST_PROCESS)
+            puts("테스트 프로세스 종료를 확인하지 못했습니다. 전용 테스트가 시작됐다면 자체 종료됩니다.");
+        else
+            puts("Windows 화면 열기 요청에 실패했습니다.");
+        return 0;
+    }
+
+    if (action == ACTION_TEST_PROCESS)
+        printf("전용 테스트 프로세스 종료를 확인했습니다 (PID %" PRIu32 ").\n", pid);
+    else
+        puts("Windows에 화면 열기를 요청했습니다.");
+    return 1;
+}
+
 int main(int argc, char *argv[])
 {
     Snapshot snapshot = {0};
@@ -59,26 +153,28 @@ int main(int argc, char *argv[])
     int have_snapshot = 0;
     for (;;) {
         fputs("\n1. PC 전체 상태 진단\n2. 메모리 사용량 분석\n3. CPU 사용량 분석\n"
-              "4. 문제 원인 및 개선 권장 사항\n5. 재진단\n6. 종료\n선택: ", stdout);
+              "4. 문제 원인 및 개선 권장 사항\n5. 재진단\n6. 종료\n7. 개선 도구\n선택: ", stdout);
         fflush(stdout);
-        if (!fgets(input, sizeof(input), stdin))
+        int line_status = read_line(input, sizeof(input));
+        if (line_status == 0)
             break;
-        if (strchr(input, '\n') == NULL && !feof(stdin)) {
-            int c;
-            do {
-                c = getchar();
-            } while (c != '\n' && c != EOF);
-            puts("1부터 6 사이의 번호를 입력하세요.");
+        if (line_status < 0) {
+            puts("표시된 메뉴 번호를 입력하세요.");
             continue;
         }
-        input[strcspn(input, "\r\n")] = '\0';
         char choice = input[0];
-        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '6') {
-            puts("1부터 6 사이의 번호를 입력하세요.");
+        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '7') {
+            puts("표시된 메뉴 번호를 입력하세요.");
             continue;
         }
         if (choice == '0' || choice == '6')
             break;
+        if (choice == '7') {
+            WindowsAction action;
+            if (select_action(&action))
+                perform_action(action, &snapshot);
+            continue;
+        }
         if (!have_snapshot || choice == '1' || choice == '5')
             have_snapshot = refresh(&snapshot);
         if (have_snapshot)

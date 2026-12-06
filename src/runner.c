@@ -127,3 +127,12 @@ int command_run(char *const argv[], CommandResult *result,
     result->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return 0;
 }
+
+int powershell_run(const char *script, CommandResult *result,
+                   char *error, size_t error_size)
+{
+    char *argv[] = {"powershell.exe", "-NoLogo", "-NoProfile",
+                    "-NonInteractive", "-InputFormat", "Text",
+                    "-OutputFormat", "Text", "-Command", (char *)script, NULL};
+    return command_run(argv, result, error, error_size);
+}

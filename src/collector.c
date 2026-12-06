@@ -105,11 +105,8 @@ int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
 {
     char script[sizeof(memory_script) + sizeof(cpu_script) + sizeof(process_script)];
     snprintf(script, sizeof(script), "%s%s%s", memory_script, cpu_script, process_script);
-    char *argv[] = {"powershell.exe", "-NoLogo", "-NoProfile",
-                    "-NonInteractive", "-InputFormat", "Text",
-                    "-OutputFormat", "Text", "-Command", script, NULL};
     CommandResult result;
-    if (command_run(argv, &result, error, error_size) < 0) return -1;
+    if (powershell_run(script, &result, error, error_size) < 0) return -1;
     if (result.signaled || result.exit_code != 0) {
         snprintf(error, error_size,
                  "PowerShell 실행 실패(종료 코드 %d). WSL interop와 PATH를 확인하세요.",
