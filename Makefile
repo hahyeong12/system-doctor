@@ -1,5 +1,5 @@
 CC ?= cc
-CPPFLAGS += -Iinclude
+CPPFLAGS += -Iinclude -Ibuild
 CFLAGS ?= -O2
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic
 
@@ -27,12 +27,23 @@ test: system-doctor build/test_core
 	sh tests/test_diagnosis.sh
 	sh tests/test_actions.sh
 	sh tests/test_comparison.sh
+	sh tests/test_storage.sh
 
 test-live: system-doctor
 	sh tests/test_live.sh
 	sh tests/test_actions.sh --check-windows-syntax
+	./system-doctor --scan-downloads | awk '/검사 [0-9]+개/ { found=1 } END { if (!found) exit 1; print "실제 Windows 다운로드 읽기 전용 스캔 통과" }'
 
 clean:
 	rm -rf build system-doctor
 
 -include $(objects:.o=.d)
+
+build/storage_script.h: windows/storage.ps1 | build
+	od -An -v -tu1 $< | awk '{for (i=1; i<=NF; i++) printf "%s,", $$i; print ""}' > $@
+
+build/storage.o: build/storage_script.h
+
+.PHONY: test-recycle-live
+test-recycle-live: system-doctor
+	./system-doctor --test-recycle-dummy

@@ -14,5 +14,7 @@ int command_run(char *const argv[], CommandResult *result,
                 char *error, size_t error_size);
 int powershell_run(const char *script, CommandResult *result,
                    char *error, size_t error_size);
+int powershell_run_input(const char *script, const char *data, CommandResult *result,
+                         char *error, size_t error_size);
 void command_result_free(CommandResult *result);
 #endif

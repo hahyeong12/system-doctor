@@ -37,12 +37,17 @@ void report_summary(const Snapshot *snapshot)
 {
     LoadState ram = diagnose_memory(snapshot);
     LoadState cpu = diagnose_cpu(snapshot);
-    if (ram == LOAD_HIGH_ALL || cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME)
+    bool disk_low = false, disk_known = false;
+    for (size_t i = 0; i < DRIVE_COUNT; ++i) {
+        disk_low |= diagnose_drive(&snapshot->drives[i]) == LOAD_HIGH_ALL;
+        disk_known |= snapshot->drives[i].total_bytes != 0;
+    }
+    if (ram == LOAD_HIGH_ALL || cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME || disk_low)
         puts("\n상태: 확인이 필요한 자원이 있습니다.");
-    else if (ram == LOAD_UNKNOWN || cpu == LOAD_UNKNOWN)
+    else if (ram == LOAD_UNKNOWN || cpu == LOAD_UNKNOWN || !disk_known)
         puts("\n상태: 일부 측정값을 확인하지 못했습니다.");
     else
-        puts("\n상태: 이번 측정에서 RAM·CPU 이상 기준에 해당하지 않습니다.");
+        puts("\n상태: 이번 측정에서 RAM·CPU·저장공간 이상 기준에 해당하지 않습니다.");
     if (snapshot->cpu_count == CPU_SAMPLE_COUNT) {
         double total = 0;
         for (size_t i = 0; i < snapshot->cpu_count; ++i)
@@ -58,6 +63,27 @@ void report_summary(const Snapshot *snapshot)
                snapshot_usage(snapshot), snapshot->available_kib / 1048576.0);
     else
         puts("  RAM  측정 불가");
+}
+
+void report_storage(const Snapshot *snapshot)
+{
+    const double gib = 1073741824.0;
+    bool found = false;
+    puts("\nWindows 로컬 드라이브");
+    for (size_t i = 0; i < DRIVE_COUNT; ++i) {
+        const DriveInfo *drive = &snapshot->drives[i];
+        LoadState state = diagnose_drive(drive);
+        if (state == LOAD_UNKNOWN)
+            continue;
+        found = true;
+        double used = 100.0 * (drive->total_bytes - drive->free_bytes) / drive->total_bytes;
+        printf("  %c: %.1f%% 사용 · %s\n", (int)('A' + i), used,
+               state == LOAD_HIGH_ALL ? "남은 용량 확인" : "정상 범위");
+        printf("     전체 %.2f / 사용 %.2f / 남음 %.2f GiB\n", drive->total_bytes / gib,
+               (drive->total_bytes - drive->free_bytes) / gib, drive->free_bytes / gib);
+    }
+    if (!found)
+        puts("  저장공간 측정 불가");
 }
 
 void report_memory(const Snapshot *snapshot)
@@ -211,4 +237,12 @@ void report_advice(const Snapshot *snapshot)
     }
     if (memory == LOAD_NORMAL && cpu == LOAD_NORMAL)
         puts("이번 RAM과 CPU 측정 결과로는 별도의 개선 조치가 필요해 보이지 않습니다.");
+    for (size_t i = 0; i < DRIVE_COUNT; ++i) {
+        if (diagnose_drive(&snapshot->drives[i]) == LOAD_HIGH_ALL)
+            printf("저장공간 %c: 남은 용량이 5 GiB 또는 전체의 10%% 미만입니다. 메뉴 3에서 큰 파일을 살펴보세요.\n",
+                   (int)('A' + i));
+    }
+    if (memory == LOAD_HIGH_ALL)
+        puts("사용 가능 RAM이 반복해서 낮고 앱 정리로도 부족할 때, PC의 RAM 확장 지원 여부를 확인하세요.");
+    puts("짧은 CPU·RAM·저장공간 측정만으로 체감 느려짐의 모든 원인을 알 수는 없습니다.");
 }

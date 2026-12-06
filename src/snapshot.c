@@ -89,6 +89,16 @@ int snapshot_parse(const char *raw, Snapshot *snapshot,
                     goto invalid;
                 parsed.memory_ok = true;
             } else if (count != 2 || strcmp(fields[1], "ERROR")) goto invalid;
+        } else if (!strcmp(fields[0], "DISK")) {
+            uint64_t total, available, serial;
+            if (count != 5 || strlen(fields[1]) != 1 ||
+                fields[1][0] < 'A' || fields[1][0] > 'Z' ||
+                !number(fields[2], &total) || !number(fields[3], &available) ||
+                !number(fields[4], &serial) || serial > UINT32_MAX ||
+                !total || available > total) goto invalid;
+            DriveInfo *drive = &parsed.drives[fields[1][0] - 'A'];
+            if (drive->total_bytes) goto invalid;
+            *drive = (DriveInfo){total, available, (uint32_t)serial};
         } else if (!strcmp(fields[0], "CPU")) {
             uint64_t idle, elapsed;
             if (++cpu_intervals > CPU_SAMPLE_COUNT) goto invalid;

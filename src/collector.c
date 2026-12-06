@@ -22,6 +22,21 @@ static const char memory_script[] =
       "[Console]::WriteLine('MEM|OK|'+$total.ToString($inv)+'|'+$free.ToString($inv));"
     "} catch { [Console]::WriteLine('MEM|ERROR'); };";
 
+static const char disk_script[] =
+    "try {"
+      "foreach ($disk in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3')) {"
+        "if ($disk.Size -gt 0 -and $null -ne $disk.FreeSpace -and "
+            "$disk.FreeSpace -le $disk.Size -and $disk.DeviceID -cmatch '^[A-Z]:$') {"
+          "$serial=[uint32]0;"
+          "if ($disk.VolumeSerialNumber -match '^[0-9a-fA-F]{8}$') {"
+            "$serial=[Convert]::ToUInt32($disk.VolumeSerialNumber,16);"
+          "};"
+          "[Console]::WriteLine('DISK|'+$disk.DeviceID[0]+'|'+$disk.Size.ToString($inv)+'|'+"
+            "$disk.FreeSpace.ToString($inv)+'|'+$serial.ToString($inv));"
+        "};"
+      "};"
+    "} catch {};";
+
 static const char cpu_script[] =
     "function Read-TotalCpu {"
       "try {"
@@ -103,8 +118,8 @@ static const char process_script[] =
 
 int collect_windows(Snapshot *snapshot, char *error, size_t error_size)
 {
-    char script[sizeof(memory_script) + sizeof(cpu_script) + sizeof(process_script)];
-    snprintf(script, sizeof(script), "%s%s%s", memory_script, cpu_script, process_script);
+    char script[sizeof(memory_script) + sizeof(disk_script) + sizeof(cpu_script) + sizeof(process_script)];
+    snprintf(script, sizeof(script), "%s%s%s%s", memory_script, disk_script, cpu_script, process_script);
     CommandResult result;
     if (powershell_run(script, &result, error, error_size) < 0) return -1;
     if (result.signaled || result.exit_code != 0) {

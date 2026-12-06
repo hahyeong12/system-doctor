@@ -28,8 +28,8 @@ static void child_fail(void)
     _exit(127);
 }
 
-int command_run(char *const argv[], CommandResult *result,
-                char *error, size_t error_size)
+static int run_command(char *const argv[], int supplied_input, CommandResult *result,
+                       char *error, size_t error_size)
 {
     int output[2], diagnostic[2];
     memset(result, 0, sizeof(*result));
@@ -63,7 +63,7 @@ int command_run(char *const argv[], CommandResult *result,
     if (child == 0) {
         close(output[0]); close(diagnostic[0]);
         /* Protect the menu input from being consumed by PowerShell. */
-        int input = open("/dev/null", O_RDONLY);
+        int input = supplied_input >= 0 ? supplied_input : open("/dev/null", O_RDONLY);
         if (input < 0) child_fail();
         if (dup2(diagnostic[1], STDERR_FILENO) < 0) child_fail();
         if (dup2(output[1], STDOUT_FILENO) < 0 ||
@@ -128,11 +128,36 @@ int command_run(char *const argv[], CommandResult *result,
     return 0;
 }
 
+int command_run(char *const argv[], CommandResult *result,
+                char *error, size_t error_size)
+{
+    return run_command(argv, -1, result, error, error_size);
+}
+
+int powershell_run_input(const char *script, const char *data, CommandResult *result,
+                         char *error, size_t error_size)
+{
+    char *argv[] = {"powershell.exe", "-NoLogo", "-NoProfile", "-STA",
+                    "-NonInteractive", "-InputFormat", "Text",
+                    "-OutputFormat", "Text", "-Command", (char *)script, NULL};
+    if (!data)
+        return command_run(argv, result, error, error_size);
+
+    FILE *input = tmpfile();
+    if (!input || fputs(data, input) == EOF || fflush(input) == EOF ||
+        fseek(input, 0, SEEK_SET) < 0) {
+        snprintf(error, error_size, "PowerShell 입력 준비 실패: %s", strerror(errno));
+        if (input)
+            fclose(input);
+        return -1;
+    }
+    int status = run_command(argv, fileno(input), result, error, error_size);
+    fclose(input);
+    return status;
+}
+
 int powershell_run(const char *script, CommandResult *result,
                    char *error, size_t error_size)
 {
-    char *argv[] = {"powershell.exe", "-NoLogo", "-NoProfile",
-                    "-NonInteractive", "-InputFormat", "Text",
-                    "-OutputFormat", "Text", "-Command", (char *)script, NULL};
-    return command_run(argv, result, error, error_size);
+    return powershell_run_input(script, NULL, result, error, error_size);
 }

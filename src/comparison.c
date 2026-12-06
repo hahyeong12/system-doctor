@@ -42,6 +42,9 @@ static const char *action_description(const Comparison *comparison)
     case ACTION_TASK_MANAGER:
         return comparison->action_success ? "작업 관리자 열기 요청 완료" :
                                             "작업 관리자 열기 요청 실패";
+    case ACTION_RECYCLE_FILE:
+        return comparison->action_success ? "파일 한 개 휴지통 이동 확인" :
+                                            "휴지통 이동 미확인";
     case ACTION_TEST_PROCESS:
         return comparison->action_success ? "전용 테스트 프로세스 종료 확인" :
                                             "전용 테스트 프로세스 종료 미확인";

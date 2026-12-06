@@ -4,10 +4,12 @@
 #include "diagnosis.h"
 #include "report.h"
 #include "report_file.h"
+#include "storage.h"
 
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int refresh(Snapshot *snapshot)
@@ -63,12 +65,12 @@ static int read_line(char *input, size_t size)
     return 1;
 }
 
-static int select_action(WindowsAction *action)
+static int select_action(WindowsAction *action, FileScan *scan, size_t *selected)
 {
     char input[64];
     puts("\n개선 도구\n  A. Windows 시작 프로그램 설정 열기"
          "\n  B. Windows 작업 관리자 열기"
-         "\n  C. 전용 테스트 프로세스 종료 시연\n  Enter. 돌아가기");
+         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  Enter. 돌아가기");
     fputs("선택: ", stdout);
     fflush(stdout);
     if (read_line(input, sizeof(input)) != 1)
@@ -87,9 +89,38 @@ static int select_action(WindowsAction *action)
             return 0;
         }
         *action = ACTION_TEST_PROCESS;
+    } else if (!strcmp(input, "D") || !strcmp(input, "d")) {
+        if (!scan->count) {
+            puts("메뉴 3에서 다운로드 후보를 먼저 검색하세요.");
+            return 0;
+        }
+        print_candidates(scan);
+        fputs("파일 번호 (Enter. 취소): ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1 || !input[0])
+            return 0;
+        char *end;
+        errno = 0;
+        unsigned long index = strtoul(input, &end, 10);
+        if (errno || *end || !index || index > scan->count) {
+            puts("표시된 파일 번호를 입력하세요.");
+            return 0;
+        }
+        const FileCandidate *item = &scan->items[index - 1];
+        printf("위치: %s\\%s\n크기: %" PRIu64 "바이트 · 수정: %s UTC\n",
+               scan->root, item->name, item->bytes, item->modified);
+        puts("선택한 파일 한 개를 휴지통으로 이동합니다. 여유 공간이 즉시 늘지 않을 수 있습니다.");
+        fputs("승인하려면 RECYCLE을 입력하세요 (기본값은 취소): ", stdout);
+        fflush(stdout);
+        if (read_line(input, sizeof(input)) != 1 || strcmp(input, "RECYCLE")) {
+            puts("파일 정리를 취소했습니다.");
+            return 0;
+        }
+        *selected = index - 1;
+        *action = ACTION_RECYCLE_FILE;
     } else {
         if (*input)
-            puts("A, B 또는 C를 입력하세요.");
+            puts("표시된 개선 작업을 선택하세요.");
         return 0;
     }
     return 1;
@@ -173,6 +204,21 @@ static void save_current_report(const Snapshot *snapshot, const Comparison *comp
 int main(int argc, char *argv[])
 {
     Snapshot snapshot = {0};
+    if (argc == 2 && strcmp(argv[1], "--test-recycle-dummy") == 0) {
+        int status = recycle_probe();
+        puts(status == 0 ? "전용 더미 파일 휴지통 이동 및 식별 불일치 거부 확인" :
+                           "전용 더미 파일 휴지통 이동을 확인하지 못했습니다.");
+        return status == 0 ? 0 : 1;
+    }
+    if (argc == 2 && strcmp(argv[1], "--scan-downloads") == 0) {
+        FileScan scan = {0};
+        if (scan_downloads(&scan) < 0) {
+            puts("다운로드 폴더를 검사하지 못했습니다.");
+            return 1;
+        }
+        print_candidates(&scan);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "--once") == 0) {
         int status = 1;
         if (refresh(&snapshot)) {
@@ -180,6 +226,7 @@ int main(int argc, char *argv[])
             report_memory(&snapshot);
             report_processes(&snapshot);
             report_cpu(&snapshot);
+            report_storage(&snapshot);
             if (snapshot.memory_ok && snapshot.processes_ok &&
                 snapshot.cpu_count == CPU_SAMPLE_COUNT)
                 status = 0;
@@ -195,6 +242,7 @@ int main(int argc, char *argv[])
     char input[64];
     int have_snapshot = 0;
     Comparison comparison = {0};
+    FileScan scan = {0};
     for (;;) {
         fputs("\n0. 종료\n1. 내 PC 종합 진단\n2. CPU·메모리 상세 분석\n"
               "3. 저장공간 및 정리 후보 분석\n4. 문제 원인과 해결 방법\n5. 개선 작업 실행\n6. 개선 전후 비교\n7. 결과 보고서 저장\n선택: ", stdout);
@@ -215,7 +263,8 @@ int main(int argc, char *argv[])
             break;
         if (choice == '5') {
             WindowsAction action;
-            if (select_action(&action)) {
+            size_t selected = 0;
+            if (select_action(&action, &scan, &selected)) {
                 puts("조치 직전의 RAM과 CPU를 기준값으로 측정합니다.");
                 have_snapshot = refresh(&snapshot);
                 comparison = (Comparison){
@@ -224,13 +273,30 @@ int main(int argc, char *argv[])
                     .action_attempted = true,
                     .action = action
                 };
-                comparison.action_success = perform_action(action, &snapshot);
+                if (action == ACTION_RECYCLE_FILE) {
+                    comparison.action_success = recycle_candidate(&scan, selected) == 0;
+                    puts(comparison.action_success ? "파일을 휴지통으로 이동했습니다." :
+                         "휴지통 이동을 확인하지 못했습니다. 경로 또는 파일이 변경되었을 수 있습니다.");
+                    scan.count = 0;
+                } else {
+                    comparison.action_success = perform_action(action, &snapshot);
+                }
                 puts("조치 결과를 비교하려면 메뉴 6을 선택하세요.");
             }
             continue;
         }
         if (choice == '3') {
-            puts("저장공간 수집을 사용할 수 없습니다.");
+            if (!have_snapshot)
+                have_snapshot = refresh(&snapshot);
+            report_storage(&snapshot);
+            puts("기본 다운로드 폴더 바로 아래만 읽습니다. 검사하려면 D (Enter. 돌아가기).");
+            fflush(stdout);
+            if (read_line(input, sizeof(input)) == 1 && (!strcmp(input, "D") || !strcmp(input, "d"))) {
+                if (scan_downloads(&scan) == 0)
+                    print_candidates(&scan);
+                else
+                    puts("다운로드 폴더 검사 실패. 이전 목록은 유지됩니다.");
+            }
             continue;
         }
         if (choice == '6') {

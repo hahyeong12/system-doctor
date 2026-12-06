@@ -6,6 +6,7 @@
 typedef enum {
     ACTION_STARTUP_SETTINGS,
     ACTION_TASK_MANAGER,
+    ACTION_RECYCLE_FILE,
     ACTION_TEST_PROCESS
 } WindowsAction;
 

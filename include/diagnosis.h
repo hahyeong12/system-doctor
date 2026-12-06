@@ -7,6 +7,8 @@
 #define RAM_LOW_AVAILABLE_KIB (1024U * 1024U)
 #define CPU_HIGH_PERCENT 85.0
 #define PROCESS_LIMIT 10
+#define DISK_LOW_PERCENT 10.0
+#define DISK_LOW_BYTES (5ULL * 1024 * 1024 * 1024)
 
 typedef enum {
     LOAD_UNKNOWN,
@@ -15,6 +17,7 @@ typedef enum {
     LOAD_HIGH_ALL
 } LoadState;
 
+LoadState diagnose_drive(const DriveInfo *drive);
 LoadState diagnose_memory(const Snapshot *snapshot);
 LoadState diagnose_cpu(const Snapshot *snapshot);
 const char *process_description(const char *name);

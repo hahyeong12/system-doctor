@@ -2,6 +2,16 @@
 
 #include <strings.h>
 
+LoadState diagnose_drive(const DriveInfo *drive)
+{
+    if (!drive->total_bytes)
+        return LOAD_UNKNOWN;
+    if (drive->free_bytes < DISK_LOW_BYTES ||
+        100.0 * drive->free_bytes / drive->total_bytes < DISK_LOW_PERCENT)
+        return LOAD_HIGH_ALL;
+    return LOAD_NORMAL;
+}
+
 LoadState diagnose_memory(const Snapshot *snapshot)
 {
     if (!snapshot->memory_ok)

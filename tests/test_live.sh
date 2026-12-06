@@ -15,6 +15,7 @@ awk '
     /Windows 메모리 사용량 상위/ { table = "ram" }
     /Windows CPU 사용량 상위/ { table = "cpu" }
     /논리 프로세서 수 \(/ { logical = $NF + 0 }
+    /^  [A-Z]: .*% 사용/ { disk_count++ }
     /유효 구간 3\/3/ {
         for (i = NF-2; i <= NF; i++) {
             if ($i !~ /^[0-9]+\.[0-9]+%$/ || $i + 0 > 100) invalid = 1
@@ -39,7 +40,7 @@ awk '
     END {
         if (invalid || total <= 0 || !have_available || available < 0 || available > total ||
             ram_count < 1 || ram_count > 10 || cpu_count < 1 || cpu_count > 10 ||
-            sample_count != 3 || logical < 1) {
+            sample_count != 3 || logical < 1 || disk_count < 1) {
             print "실제 Windows RAM 또는 CPU 출력 검증 실패" > "/dev/stderr"
             exit 1
         }
@@ -47,5 +48,6 @@ awk '
                total, available, ram_count
         printf "CPU 구간 %s, 논리 프로세서 %d개, CPU 순위 %d개 (최고 %.2f%%)\n",
                samples, logical, cpu_count, top_cpu
+        printf "Windows 로컬 드라이브 %d개 확인\n", disk_count
     }
 ' "$tmp/report"

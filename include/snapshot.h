@@ -6,6 +6,13 @@
 #include <time.h>
 
 #define CPU_SAMPLE_COUNT 3
+#define DRIVE_COUNT 26
+
+typedef struct {
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+    uint32_t serial;
+} DriveInfo;
 
 typedef struct {
     uint32_t pid;
@@ -16,6 +23,7 @@ typedef struct {
 } ProcessInfo;
 
 typedef struct {
+    DriveInfo drives[DRIVE_COUNT];
     double cpu_samples[CPU_SAMPLE_COUNT];
     size_t cpu_count;
     uint32_t logical_processors;
