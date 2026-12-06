@@ -136,3 +136,39 @@ int close_app_probe(void)
 {
     return close_reply("PROBE\n") == -1 ? 0 : -1;
 }
+
+int report_user_startup(void)
+{
+    static const char script[] =
+        "$ErrorActionPreference='Stop';"
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+        "function Print-Name([string]$name) {"
+          "[Console]::WriteLine(($name -replace '[\\p{C}]','?'));"
+        "};"
+        "try {"
+          "$key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Microsoft\\Windows\\CurrentVersion\\Run');"
+          "if ($null -ne $key) {"
+            "try { $key.GetValueNames() | Select-Object -First 50 | ForEach-Object { Print-Name ('Run: '+$_) } }"
+            "finally { $key.Dispose() };"
+          "};"
+          "$folder=[Environment]::GetFolderPath('Startup');"
+          "if ($folder -and [IO.Directory]::Exists($folder)) {"
+            "[IO.Directory]::EnumerateFiles($folder) | Select-Object -First 50 | "
+              "ForEach-Object { Print-Name ('Startup: '+[IO.Path]::GetFileName($_)) };"
+          "};"
+        "} catch { exit 1 };";
+    CommandResult result;
+    char error[256];
+    if (powershell_run(script, &result, error, sizeof(error)) < 0)
+        return -1;
+    int status = -1;
+    if (!result.signaled && !result.exit_code) {
+        status = 0;
+        if (result.out[0])
+            printf("%s", result.out);
+        else
+            puts("이 범위에서 시작 항목을 찾지 못했습니다.");
+    }
+    command_result_free(&result);
+    return status;
+}

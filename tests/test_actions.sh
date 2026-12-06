@@ -24,6 +24,9 @@ case "$script" in
             fail) printf 'ACT|ERROR\r\n' ;;
             invalid) printf 'ACT|STOP|4294967296\r\n' ;;
         esac ;;
+    *'GetValueNames()'*)
+        [ "${SD_STARTUP:-ok}" = ok ] || exit 1
+        printf 'Run: Demo\nStartup: Demo.lnk\n' ;;
     *Close-Verified*)
         read -r mode; read -r pid; read -r ticks; read -r name
         [ "$mode:$pid:$ticks:$name" = CLOSE:42:123456:Code ]
@@ -73,6 +76,10 @@ for reply in EXITED REQUESTED DENIED; do
         DENIED) grep -q '창 닫기 요청을 거부했거나' "$tmp/output" ;;
     esac
 done
+printf '5\nF\n0\n' | ./system-doctor > "$tmp/output"
+grep -q 'Run: Demo' "$tmp/output"
+printf '5\nF\n0\n' | SD_STARTUP=failed ./system-doctor > "$tmp/output"
+grep -q '시작 항목을 조회하지 못했습니다' "$tmp/output"
 printf '모의 Windows 조치 요청·취소·종료 확인 테스트 통과\n'
 
 if [ -n "$real_powershell" ]; then

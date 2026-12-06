@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +72,7 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
     char input[64];
     puts("\n개선 도구\n  A. Windows 시작 프로그램 설정 열기"
          "\n  B. Windows 작업 관리자 열기"
-         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  E. 지원되는 앱에 정상 종료 요청\n  Enter. 돌아가기");
+         "\n  C. 전용 테스트 프로세스 종료 시연\n  D. 다운로드 파일 한 개 휴지통으로 이동\n  E. 지원되는 앱에 정상 종료 요청\n  F. 현재 사용자 시작 항목 보기\n  Enter. 돌아가기");
     fputs("선택: ", stdout);
     fflush(stdout);
     if (read_line(input, sizeof(input)) != 1)
@@ -171,6 +172,12 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
             return 0;
         }
         *action = ACTION_CLOSE_APP;
+    } else if (!strcmp(input, "F") || !strcmp(input, "f")) {
+        puts("현재 사용자 시작 폴더 및 Run 등록 이름 (읽기 전용)");
+        if (report_user_startup() < 0)
+            puts("시작 항목을 조회하지 못했습니다.");
+        puts("실제 활성 상태와 변경은 A에서 Windows 시작 프로그램 설정으로 확인하세요.");
+        return 0;
     } else {
         if (*input)
             puts("표시된 개선 작업을 선택하세요.");
@@ -218,7 +225,7 @@ static int perform_action(WindowsAction action, const Snapshot *snapshot)
 
 static void print_comparison(const Snapshot *snapshot, const Comparison *comparison)
 {
-    char text[1600];
+    char text[COMPARISON_BUFFER_SIZE];
     Measurement current = measurement_from(snapshot);
     int length = format_comparison(text, sizeof(text), comparison, &current);
     puts("\n전후 비교");
@@ -226,21 +233,6 @@ static void print_comparison(const Snapshot *snapshot, const Comparison *compari
         fputs(text, stdout);
     else
         puts("비교 결과를 표시하지 못했습니다.");
-}
-
-static void comparison_menu(const Snapshot *snapshot, Comparison *comparison, int have_snapshot)
-{
-    print_comparison(snapshot, comparison);
-    if (!have_snapshot)
-        return;
-    puts("현재 측정값을 새 기준으로 저장하려면 B를 입력하세요 (Enter. 돌아가기).");
-    fputs("선택: ", stdout);
-    fflush(stdout);
-    char input[64];
-    if (read_line(input, sizeof(input)) == 1 && (!strcmp(input, "B") || !strcmp(input, "b"))) {
-        *comparison = (Comparison){.before = measurement_from(snapshot), .baseline_set = true};
-        puts("현재 측정을 기준값으로 갱신했습니다.");
-    }
 }
 
 static void save_current_report(const Snapshot *snapshot, const Comparison *comparison)
@@ -256,6 +248,7 @@ static void save_current_report(const Snapshot *snapshot, const Comparison *comp
 
 int main(int argc, char *argv[])
 {
+    setlocale(LC_CTYPE, "");
     Snapshot snapshot = {0};
     if (argc == 2 && strcmp(argv[1], "--test-close-dummy") == 0) {
         int status = close_app_probe();
@@ -294,7 +287,7 @@ int main(int argc, char *argv[])
         return status;
     }
     if (argc != 1) {
-        fprintf(stderr, "사용법: %s [--once]\n", argv[0]);
+        fprintf(stderr, "사용법: %s [--once | --scan-downloads | --test-recycle-dummy | --test-close-dummy]\n", argv[0]);
         return 2;
     }
 
@@ -325,7 +318,7 @@ int main(int argc, char *argv[])
             size_t selected = 0;
             ProcessInfo app = {0};
             if (select_action(&action, &scan, &selected, &snapshot, &app)) {
-                puts("조치 직전의 RAM과 CPU를 기준값으로 측정합니다.");
+                puts("조치 직전의 RAM·CPU·저장공간을 측정합니다.");
                 have_snapshot = refresh(&snapshot);
                 comparison = (Comparison){
                     .before = measurement_from(&snapshot),
@@ -367,11 +360,19 @@ int main(int argc, char *argv[])
             continue;
         }
         if (choice == '6') {
-            if (comparison.baseline_set) {
+            if (!comparison.baseline_set && !have_snapshot) {
                 have_snapshot = refresh(&snapshot);
-                comparison.after_attempted = true;
+                if (!have_snapshot)
+                    continue;
             }
-            comparison_menu(&snapshot, &comparison, have_snapshot);
+            if (have_snapshot && (!comparison.baseline_set ||
+                (!comparison.action_attempted && comparison.after_attempted))) {
+                comparison.before = measurement_from(&snapshot);
+                comparison.baseline_set = true;
+            }
+            have_snapshot = refresh(&snapshot);
+            comparison.after_attempted = true;
+            print_comparison(&snapshot, &comparison);
             continue;
         }
         if (!have_snapshot || choice == '1') {

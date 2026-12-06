@@ -49,7 +49,7 @@ static int write_all(int fd, const char *text, size_t remaining)
 static int format_report(char *text, size_t size, const Measurement *current,
                          const Comparison *comparison)
 {
-    char ram[256], cpu[180], timestamp[64], changes[1600];
+    char ram[256], cpu[180], timestamp[64], changes[COMPARISON_BUFFER_SIZE];
     if (current->memory_ok) {
         const double gib = 1048576.0;
         uint64_t used = current->total_kib - current->available_kib;
@@ -76,15 +76,35 @@ static int format_report(char *text, size_t size, const Measurement *current,
     int length = format_comparison(changes, sizeof(changes), comparison, current);
     if (length < 0 || (size_t)length >= sizeof(changes))
         return -1;
-    return snprintf(text, size, "System Doctor 진단 보고서\n진단 시간: %s\n\n"
-                    "자원 상태 및 진단 결론\n%s\n%s\n\n%s",
-                    measurement_time(current->collected_at, timestamp), ram, cpu, changes);
+    int used = snprintf(text, size, "System Doctor 진단 보고서\n진단 시간: %s\n\n"
+                        "자원 상태 및 진단 결론\n%s\n%s\n",
+                        measurement_time(current->collected_at, timestamp), ram, cpu);
+    bool any_drive = false;
+    for (size_t i = 0; i < DRIVE_COUNT && used >= 0 && (size_t)used < size; ++i) {
+        const DriveInfo *drive = &current->drives[i];
+        if (!drive->total_bytes)
+            continue;
+        any_drive = true;
+        int row = snprintf(text + used, size - (size_t)used,
+                           "%c: 전체 %.2f GiB, 남음 %.2f GiB · %s\n",
+                           (int)('A' + i), drive->total_bytes / 1073741824.0,
+                           drive->free_bytes / 1073741824.0,
+                           diagnose_drive(drive) == LOAD_HIGH_ALL ? "남은 용량 확인" : "정상 범위");
+        if (row < 0)
+            return -1;
+        used += row;
+    }
+    if (used < 0 || (size_t)used >= size)
+        return -1;
+    int tail = snprintf(text + used, size - (size_t)used, "%s\n%s",
+                        any_drive ? "" : "저장공간: 측정 불가\n", changes);
+    return tail < 0 ? -1 : used + tail;
 }
 
 int save_report(const Measurement *current, const Comparison *comparison,
                 char *filename, size_t filename_size)
 {
-    char text[2300];
+    char text[COMPARISON_BUFFER_SIZE + 3300];
     int length = format_report(text, sizeof(text), current, comparison);
     if (length < 0 || (size_t)length >= sizeof(text)) {
         errno = EOVERFLOW;

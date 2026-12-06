@@ -4,7 +4,10 @@
 #include "actions.h"
 #include "diagnosis.h"
 
+#define COMPARISON_BUFFER_SIZE 6500
+
 typedef struct {
+    DriveInfo drives[DRIVE_COUNT];
     time_t collected_at;
     uint64_t total_kib;
     uint64_t available_kib;

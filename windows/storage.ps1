@@ -166,8 +166,22 @@ public static class DoctorFile {
         [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($value)).Replace('-','')
     }
     function IsCandidate([string]$name) {
-        $name -cmatch '^[^\\/:\x00-\x1F]+$' -and $name.Length -le 255 -and
+        $name -cmatch '^[^\\/:\p{C}]+$' -and $name.Length -le 255 -and
         [IO.Path]::GetExtension($name) -in @('.jpg','.jpeg','.png','.gif','.webp','.mp4','.mov','.mkv','.webm','.mp3','.wav','.pdf')
+    }
+
+    function Resolve-Selection([string]$encoded) {
+        if ($encoded -cnotmatch '^(?:[0-9A-F]{2}){1,1020}$') { throw 'invalid selection' }
+        [byte[]]$bytes = for ($i=0; $i -lt $encoded.Length; $i+=2) {
+            [Convert]::ToByte($encoded.Substring($i,2),16)
+        }
+        $name = (New-Object Text.UTF8Encoding($false,$true)).GetString($bytes)
+        if (!(IsCandidate $name)) { throw 'excluded selection' }
+        $path = [IO.Path]::GetFullPath([IO.Path]::Combine($root,$name))
+        if ([IO.Path]::GetDirectoryName($path) -cne $root -or (ToHex ([IO.Path]::GetFileName($path))) -cne $encoded) {
+            throw 'path changed'
+        }
+        return $path
     }
 
     if ($mode -eq 'SCAN') {
@@ -183,8 +197,9 @@ public static class DoctorFile {
                 $meta = New-Object IO.FileInfo $file
                 if ([int]$meta.Attributes -band [DoctorFile]::UnsafeAttributes) { ++$skipped; continue }
                 $stamp = [DoctorFile]::Stamp($file)
-                $meta.Refresh()
-                $items.Add([pscustomobject]@{Name=$name; Size=$meta.Length; Date=$meta.LastWriteTimeUtc; Stamp=$stamp})
+                $size = [Convert]::ToUInt64($stamp.Substring(56,16),16)
+                $date = [DateTime]::FromFileTimeUtc([Convert]::ToInt64($stamp.Substring(40,16),16))
+                $items.Add([pscustomobject]@{Name=$name; Size=$size; Date=$date; Stamp=$stamp})
             } catch { ++$skipped }
         }
         [Console]::WriteLine('FILES|'+(ToHex $root)+'|'+$seen+'|'+$skipped+'|'+$bounded)
@@ -197,22 +212,15 @@ public static class DoctorFile {
         $encoded = [Console]::ReadLine()
         $expected = [Console]::ReadLine()
         $expectedRoot = [Console]::ReadLine()
-        if ($encoded -cnotmatch '^(?:[0-9A-F]{2}){1,1020}$' -or $expected -cnotmatch '^[0-9A-F]{72}$' -or
-            $expectedRoot -cne (ToHex $root)) { throw 'invalid selection' }
-        [byte[]]$bytes = for ($i=0; $i -lt $encoded.Length; $i+=2) {
-            [Convert]::ToByte($encoded.Substring($i,2),16)
+        if ($expected -cnotmatch '^[0-9A-F]{72}$' -or $expectedRoot -cne (ToHex $root)) {
+            throw 'invalid selection'
         }
-        $name = (New-Object Text.UTF8Encoding($false,$true)).GetString($bytes)
-        if (!(IsCandidate $name)) { throw 'excluded selection' }
-        $path = [IO.Path]::GetFullPath([IO.Path]::Combine($root,$name))
-        if ([IO.Path]::GetDirectoryName($path) -cne $root -or (ToHex ([IO.Path]::GetFileName($path))) -cne $encoded) {
-            throw 'path changed'
-        }
+        $path = Resolve-Selection $encoded
         if (![DoctorFile]::Recycle($path,$expected)) { throw 'unconfirmed' }
         [Console]::WriteLine('FILES|RECYCLED')
     } else {
-        $name = 'SystemDoctor-dummy-'+[Guid]::NewGuid().ToString('N')+'-test file.png'
-        $path = [IO.Path]::Combine($root,$name)
+        $name = 'SystemDoctor-dummy-'+[Guid]::NewGuid().ToString('N')+'-'+[char]0xD55C+[char]0xAE00+' [file] '+[char]39+' '+[char]36+'.png'
+        $path = Resolve-Selection (ToHex $name)
         $test = [IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try { $test.WriteByte(83) } finally { $test.Dispose() }
         $expected = [DoctorFile]::Stamp($path)
@@ -222,13 +230,13 @@ public static class DoctorFile {
         $secondStamp = [DoctorFile]::Stamp($changed)
         if ([DoctorFile]::Recycle($changed,$expected) -or ![IO.File]::Exists($changed)) { throw 'identity check failed' }
         if (![DoctorFile]::Recycle($changed,$secondStamp) -or ![DoctorFile]::Recycle($path,$expected)) {
-            [Console]::WriteLine('FILES|PROBE-UNCONFIRMED|'+$name)
+            [Console]::WriteLine('FILES|PROBE-UNCONFIRMED')
             throw 'probe unconfirmed'
         }
         [Console]::WriteLine('FILES|PROBE-OK')
     }
 } catch {
     [Console]::WriteLine('FILES|ERROR')
-    if ($mode -eq 'PROBE') { [Console]::Error.WriteLine($_.Exception.GetType().FullName + ': ' + $_.Exception.InnerException) }
+    if ($mode -eq 'PROBE') { [Console]::Error.WriteLine($_.Exception.GetType().FullName) }
     exit 1
 }

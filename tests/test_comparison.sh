@@ -19,9 +19,9 @@ fi
 printf '%s\n' "$((n+1))" > "$SD_COMPARE_DIR/count"
 printf 'SD1\n'
 case "$n" in
-    0) printf 'MEM|OK|8388608|4194304\nCPU|500|1000\nCPU|500|1000\nCPU|500|1000\n' ;;
-    1) printf 'MEM|OK|8388608|5242880\nCPU|750|1000\nCPU|750|1000\nCPU|750|1000\n' ;;
-    2) printf 'MEM|OK|8388608|3145728\nCPU|750|1000\nCPU|ERROR\nCPU|750|1000\n' ;;
+    0) printf 'DISK|C|107374182400|10737418240|1\nMEM|OK|8388608|4194304\nCPU|500|1000\nCPU|500|1000\nCPU|500|1000\n' ;;
+    1) printf 'DISK|C|107374182400|11811160064|1\nMEM|OK|8388608|5242880\nCPU|750|1000\nCPU|750|1000\nCPU|750|1000\n' ;;
+    2) printf 'DISK|C|107374182400|11811160064|2\nMEM|OK|8388608|3145728\nCPU|750|1000\nCPU|ERROR\nCPU|750|1000\n' ;;
     3) printf 'MEM|ERROR\nCPU|600|1000\nCPU|600|1000\nCPU|600|1000\n' ;;
     *) exit 77 ;;
 esac
@@ -37,18 +37,18 @@ for offset in -1 0 1 2 3 4 5; do
     utc=$(date -u -d "$offset seconds" '+%Y%m%dT%H%M%SZ')
     printf 'reserved\n' > "reports/system-doctor-$utc-000.txt"
 done
-printf '5\nA\n7\n6\nB\n7\n6\n\n7\n6\n\n7\n0\n' |
+printf '5\nA\n7\n6\n7\n6\n7\n6\n7\n0\n' |
     "$project/system-doctor" > output
 
-grep -q 'RAM 사용량: 4.00 → 3.00 GiB (-1.00 GiB)' output
-grep -q 'RAM 사용 가능량: 4.00 → 5.00 GiB (+1.00 GiB)' output
-grep -q 'CPU 평균: 50.0% → 25.0% (-25.0 퍼센트포인트)' output
-grep -q '현재 측정을 기준값으로 갱신했습니다' output
-grep -q 'RAM 사용량: 3.00 → 5.00 GiB (+2.00 GiB)' output
-grep -q 'CPU 변화량: 비교 불가 (유효 구간 3 → 2 / 3)' output
-grep -q 'RAM 변화량: 비교 불가 (측정값 누락)' output
-grep -q 'CPU 평균: 25.0% → 40.0% (+15.0 퍼센트포인트)' output
-grep -q 'RAM 차이를 특정 조치의 효과로 판단할 수 없습니다' output
+grep -Eq 'RAM GiB +4.00 +5.00 +[+]1.00' output
+grep -Eq 'CPU % +50.00% +25.00% +-25.00 pp' output
+grep -Eq 'C: GiB +10.00 +11.00 +[+]1.00' output
+grep -Eq 'C: GiB +비교 불가' output
+grep -Eq 'RAM GiB +4.00 +3.00 +-1.00' output
+grep -Eq 'CPU % +비교 불가' output
+grep -Eq 'RAM % +비교 불가' output
+grep -Eq 'CPU % +50.00% +40.00% +-10.00 pp' output
+grep -q '변화량을 조치 자체의 효과로 판단할 수 없습니다' output
 
 paths=$(sed -n 's/^.*보고서를 저장했습니다 (\(reports\/[^)]*\)).*$/\1/p' output)
 [ "$(printf '%s\n' "$paths" | sort -u | wc -l)" -eq 4 ]

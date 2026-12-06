@@ -3,13 +3,18 @@
 #include "diagnosis.h"
 
 #include <inttypes.h>
+#include <langinfo.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 static void gauge(double value, double scale, unsigned width)
 {
-    int terminal = isatty(STDOUT_FILENO) && !getenv("NO_COLOR");
+    const char *term = getenv("TERM");
+    bool terminal = isatty(STDOUT_FILENO) && term && strcmp(term, "dumb") &&
+                    !getenv("NO_COLOR") && !strcasecmp(nl_langinfo(CODESET), "UTF-8");
     unsigned full = scale > 0 ? (unsigned)(value * width / scale + 0.5) : 0;
     if (full > width)
         full = width;

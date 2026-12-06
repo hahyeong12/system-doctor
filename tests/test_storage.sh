@@ -13,7 +13,10 @@ case "$script" in
             SCAN)
                 [ "${SD_SCAN:-ok}" != deny ] || exit 1
                 printf 'FILES|433A5C446F776E6C6F616473|2|0|0\n'
-                if [ "${SD_SCAN:-ok}" != empty ]; then
+                if [ "${SD_SCAN:-ok}" = long ]; then
+                    long=$(awk 'BEGIN {for (i=0;i<240;i++) printf "41"}')
+                    printf 'FILE|%s2E706E67|3145728|2026-12-06 10:30:00|%072d\n' "$long" 1
+                elif [ "${SD_SCAN:-ok}" != empty ]; then
                     printf 'FILE|ED959CEAB8802027245B785D2E706E67|3145728|2026-12-06 10:30:00|%072d\n' 1
                 fi
                 printf 'FILES|END\n' ;;
@@ -36,6 +39,9 @@ chmod +x "$tmp/powershell.exe"
 export PATH="$tmp:$PATH"
 ./system-doctor --scan-downloads > "$tmp/output"
 grep -Fq "한글 '\$[x].png" "$tmp/output"
+SD_SCAN=long ./system-doctor --scan-downloads > "$tmp/output"
+long=$(awk 'BEGIN {for (i=0;i<240;i++) printf "A"}')
+grep -Fq "$long.png" "$tmp/output"
 SD_SCAN=empty ./system-doctor --scan-downloads > "$tmp/output"
 grep -q '정리 후보가 없습니다' "$tmp/output"
 if SD_SCAN=deny ./system-doctor --scan-downloads > "$tmp/output"; then exit 1; fi
