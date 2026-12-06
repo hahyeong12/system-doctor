@@ -1,0 +1,8 @@
+#ifndef SD_REPORT_H
+#define SD_REPORT_H
+#include "snapshot.h"
+void report_time(const Snapshot *snapshot);
+void report_memory(const Snapshot *snapshot);
+void report_processes(const Snapshot *snapshot);
+void report_advice(const Snapshot *snapshot);
+#endif
