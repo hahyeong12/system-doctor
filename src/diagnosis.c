@@ -27,26 +27,47 @@ LoadState diagnose_cpu(const Snapshot *snapshot)
     return high ? LOAD_HIGH_SOME : LOAD_NORMAL;
 }
 
-const char *process_description(const char *name)
+typedef struct {
+    const char *name;
+    const char *description;
+    const char *caution;
+} Program;
+
+static const Program *find_program(const char *name)
 {
-    static const struct {
-        const char *name;
-        const char *description;
-    } known[] = {
-        {"vmmemWSL", "WSL Linux 가상 환경"},
-        {"chrome", "Google Chrome 웹 브라우저"},
-        {"Code", "Visual Studio Code 편집기"},
-        {"mysqld", "MySQL 데이터베이스 서버"},
-        {"msedge", "Microsoft Edge 웹 브라우저"},
-        {"firefox", "Firefox 웹 브라우저"},
-        {"explorer", "Windows 파일 탐색기 및 바탕 화면"},
-        {"powershell", "Windows PowerShell 명령 실행 환경"}
+    static const Program known[] = {
+        {"vmmemWSL", "WSL Linux 가상 환경", "빌드, 터미널, 컨테이너 등 WSL 작업을 확인하세요. 이 항목을 종료하지 마세요."},
+        {"chrome", "Google Chrome 웹 브라우저", "사용 중인 탭과 다운로드를 확인하고, 필요 없는 탭만 저장 후 닫으세요."},
+        {"Code", "Visual Studio Code 편집기", "편집 중인 파일과 빌드 또는 터미널 작업을 확인하세요."},
+        {"mysqld", "MySQL 데이터베이스 서버", "연결 중인 앱이나 사용자가 있을 수 있습니다. 서비스를 종료하지 마세요."},
+        {"msedge", "Microsoft Edge 웹 브라우저", "사용 중인 탭과 다운로드를 확인하세요."},
+        {"firefox", "Firefox 웹 브라우저", "사용 중인 탭과 다운로드를 확인하세요."},
+        {"explorer", "Windows 파일 탐색기 및 바탕 화면", "바탕 화면과 작업 표시줄에 영향을 줄 수 있습니다. 이 항목을 종료하지 마세요."},
+        {"powershell", "Windows PowerShell 명령 실행 환경", "진행 중인 명령이 있는지 먼저 확인하세요."},
+        {"MsMpEng", "Windows 보안 · Microsoft Defender", "보안 검사 중일 수 있습니다. 종료하거나 보호 기능을 끄지 마세요."},
+        {"NisSrv", "Microsoft Defender 네트워크 검사", "Windows 보안 기능입니다. 이 항목을 종료하지 마세요."},
+        {"SecurityHealthService", "Windows 보안 상태 서비스", "보안 상태 확인에 쓰입니다. 이 서비스를 종료하지 마세요."},
+        {"svchost", "Windows 서비스 호스트", "여러 Windows 기능이 영향을 받을 수 있습니다. 이 항목을 종료하지 마세요."},
+        {"services", "Windows 서비스 관리 프로세스", "Windows 서비스 관리에 쓰입니다. 이 항목을 종료하지 마세요."},
+        {"System", "Windows 시스템 프로세스", "운영체제가 사용하는 항목입니다. 이 항목을 종료하지 마세요."}
     };
 
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i)
         if (strcasecmp(name, known[i].name) == 0)
-            return known[i].description;
-    return "알 수 없는 프로그램";
+            return &known[i];
+    return NULL;
+}
+
+const char *process_description(const char *name)
+{
+    const Program *program = find_program(name);
+    return program ? program->description : "알 수 없는 프로그램";
+}
+
+const char *process_caution(const char *name)
+{
+    const Program *program = find_program(name);
+    return program ? program->caution : "역할과 현재 사용 여부를 확인할 때까지 그대로 두세요.";
 }
 
 size_t top_cpu_processes(const Snapshot *snapshot,

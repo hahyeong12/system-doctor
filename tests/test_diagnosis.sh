@@ -23,6 +23,7 @@ printf 'PROC|7|2097152|4348524F4D45|100|1000\n'
 printf 'PROC|9|1048576|6D7973716C64|800|1000\n'
 printf 'PROC|3|3145728|766D6D656D57534C|0|0\n'
 printf 'PROC|2|4194304|436F6465|0|1000\n'
+printf 'PROC|15|3145728|4D734D70456E67|0|0\n'
 printf 'PROCS|OK|0|0\nEND\n'
 MOCK
 chmod +x "$tmp/powershell.exe"
@@ -33,6 +34,8 @@ grep -q '별도의 개선 조치가 필요해 보이지 않습니다' "$tmp/resu
 grep -q 'CHROME (Google Chrome 웹 브라우저)' "$tmp/result"
 grep -q 'vmmemWSL (WSL Linux 가상 환경)' "$tmp/result"
 grep -q 'Code (Visual Studio Code 편집기)' "$tmp/result"
+grep -q 'MsMpEng (Windows 보안 · Microsoft Defender)' "$tmp/result"
+grep -q '종료하거나 보호 기능을 끄지 마세요' "$tmp/result"
 grep -q -e '- *vmmemWSL' "$tmp/result"
 grep -q '0.00% *Code' "$tmp/result"
 

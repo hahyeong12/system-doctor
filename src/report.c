@@ -61,6 +61,7 @@ static void report_process(const ProcessInfo *process)
     else
         printf("%7s  ", "-");
     printf("%s (%s)\n", process->name, process_description(process->name));
+    printf("    %s\n", process_caution(process->name));
 }
 
 void report_processes(const Snapshot *snapshot)
@@ -134,6 +135,7 @@ void report_advice(const Snapshot *snapshot)
             printf("먼저 살펴볼 항목: %s (PID %" PRIu32 ", 작업 집합 %.2f MiB). "
                    "메모리 분석에서 다른 상위 항목도 확인하세요.\n",
                    first->name, first->pid, first->working_set / 1048576.0);
+            printf("  %s · %s\n", process_description(first->name), process_caution(first->name));
         } else {
             puts("프로세스 목록을 읽지 못했습니다. Windows 작업 관리자의 메모리 열에서 사용 중인 앱을 확인해 보세요.");
         }
@@ -152,11 +154,13 @@ void report_advice(const Snapshot *snapshot)
         printf("CPU: 측정한 %d개 구간 모두 %.0f%% 이상으로, 측정 중 높은 사용률이 이어졌습니다.\n",
                CPU_SAMPLE_COUNT, CPU_HIGH_PERCENT);
         const ProcessInfo *ranked[PROCESS_LIMIT];
-        if (top_cpu_processes(snapshot, ranked) && ranked[0]->cpu_percent > 0)
+        if (top_cpu_processes(snapshot, ranked) && ranked[0]->cpu_percent > 0) {
             printf("먼저 살펴볼 항목: %s (PID %" PRIu32 ", 측정 구간 평균 %.2f%%).\n",
                    ranked[0]->name, ranked[0]->pid, ranked[0]->cpu_percent);
-        else
+            printf("  %s · %s\n", process_description(ranked[0]->name), process_caution(ranked[0]->name));
+        } else {
             puts("작업 관리자의 CPU 열을 열어 현재 활동이 높은 프로그램을 확인해 보세요.");
+        }
         puts("업데이트, 빌드, 영상 처리 등 진행 중인 작업이 있는지 확인하고, 작업을 마친 뒤 다시 진단해 보세요.");
         puts("중단하면 작업이 손실되거나 업데이트가 실패할 수 있으므로 먼저 작업을 저장하고 진행 상태를 확인하세요.");
         break;

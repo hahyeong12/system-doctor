@@ -18,6 +18,7 @@ typedef enum {
 LoadState diagnose_memory(const Snapshot *snapshot);
 LoadState diagnose_cpu(const Snapshot *snapshot);
 const char *process_description(const char *name);
+const char *process_caution(const char *name);
 size_t top_cpu_processes(const Snapshot *snapshot,
                          const ProcessInfo *ranked[PROCESS_LIMIT]);
 
