@@ -1,8 +1,11 @@
 #include "actions.h"
 #include "collector.h"
+#include "comparison.h"
 #include "diagnosis.h"
 #include "report.h"
+#include "report_file.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -127,6 +130,44 @@ static int perform_action(WindowsAction action, const Snapshot *snapshot)
     return 1;
 }
 
+static void print_comparison(const Snapshot *snapshot, const Comparison *comparison)
+{
+    char text[1600];
+    Measurement current = measurement_from(snapshot);
+    int length = format_comparison(text, sizeof(text), comparison, &current);
+    puts("\n전후 비교");
+    if (length >= 0 && (size_t)length < sizeof(text))
+        fputs(text, stdout);
+    else
+        puts("비교 결과를 표시하지 못했습니다.");
+}
+
+static void comparison_menu(const Snapshot *snapshot, Comparison *comparison, int have_snapshot)
+{
+    print_comparison(snapshot, comparison);
+    if (!have_snapshot)
+        return;
+    puts("현재 측정값을 새 기준으로 저장하려면 B를 입력하세요 (Enter. 돌아가기).");
+    fputs("선택: ", stdout);
+    fflush(stdout);
+    char input[64];
+    if (read_line(input, sizeof(input)) == 1 && (!strcmp(input, "B") || !strcmp(input, "b"))) {
+        *comparison = (Comparison){.before = measurement_from(snapshot), .baseline_set = true};
+        puts("현재 측정을 기준값으로 갱신했습니다.");
+    }
+}
+
+static void save_current_report(const Snapshot *snapshot, const Comparison *comparison)
+{
+    char filename[128];
+    Measurement current = measurement_from(snapshot);
+    if (save_report(&current, comparison, filename, sizeof(filename)) == 0)
+        printf("보고서를 저장했습니다 (%s).\n", filename);
+    else
+        printf("보고서를 저장하지 못했습니다 (%s). reports 디렉터리 권한을 확인하세요.\n",
+               strerror(errno));
+}
+
 int main(int argc, char *argv[])
 {
     Snapshot snapshot = {0};
@@ -151,9 +192,10 @@ int main(int argc, char *argv[])
 
     char input[64];
     int have_snapshot = 0;
+    Comparison comparison = {0};
     for (;;) {
         fputs("\n1. PC 전체 상태 진단\n2. 메모리 사용량 분석\n3. CPU 사용량 분석\n"
-              "4. 문제 원인 및 개선 권장 사항\n5. 재진단\n6. 종료\n7. 개선 도구\n선택: ", stdout);
+              "4. 문제 원인 및 개선 권장 사항\n5. 재진단\n6. 종료\n7. 개선 도구\n8. 전후 비교 / 기준 갱신\n9. 보고서 저장\n선택: ", stdout);
         fflush(stdout);
         int line_status = read_line(input, sizeof(input));
         if (line_status == 0)
@@ -163,7 +205,7 @@ int main(int argc, char *argv[])
             continue;
         }
         char choice = input[0];
-        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '7') {
+        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '9') {
             puts("표시된 메뉴 번호를 입력하세요.");
             continue;
         }
@@ -171,14 +213,39 @@ int main(int argc, char *argv[])
             break;
         if (choice == '7') {
             WindowsAction action;
-            if (select_action(&action))
-                perform_action(action, &snapshot);
+            if (select_action(&action)) {
+                puts("조치 직전의 RAM과 CPU를 기준값으로 측정합니다.");
+                have_snapshot = refresh(&snapshot);
+                comparison = (Comparison){
+                    .before = measurement_from(&snapshot),
+                    .baseline_set = true,
+                    .action_attempted = true,
+                    .action = action
+                };
+                comparison.action_success = perform_action(action, &snapshot);
+                puts("조치 결과를 비교하려면 메뉴 5에서 재진단하세요.");
+            }
             continue;
         }
-        if (!have_snapshot || choice == '1' || choice == '5')
+        if (choice == '8') {
+            comparison_menu(&snapshot, &comparison, have_snapshot);
+            continue;
+        }
+        if (!have_snapshot || choice == '1' || choice == '5') {
             have_snapshot = refresh(&snapshot);
+            comparison.after_attempted = comparison.baseline_set;
+        }
+        if (choice == '9') {
+            if (have_snapshot)
+                save_current_report(&snapshot, &comparison);
+            else
+                puts("저장할 진단 결과가 없습니다.");
+            continue;
+        }
         if (have_snapshot)
             show(&snapshot, choice == '5' ? '1' : choice);
+        if (choice == '5' && comparison.baseline_set)
+            print_comparison(&snapshot, &comparison);
     }
     snapshot_free(&snapshot);
     return ferror(stdin) ? 1 : 0;

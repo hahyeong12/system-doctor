@@ -26,6 +26,7 @@ test: system-doctor build/test_core
 	sh tests/test_menu.sh
 	sh tests/test_diagnosis.sh
 	sh tests/test_actions.sh
+	sh tests/test_comparison.sh
 
 test-live: system-doctor
 	sh tests/test_live.sh

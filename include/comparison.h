@@ -1,0 +1,32 @@
+#ifndef SD_COMPARISON_H
+#define SD_COMPARISON_H
+
+#include "actions.h"
+#include "diagnosis.h"
+
+typedef struct {
+    time_t collected_at;
+    uint64_t total_kib;
+    uint64_t available_kib;
+    bool memory_ok;
+    size_t cpu_count;
+    double cpu_percent;
+    LoadState memory_state;
+    LoadState cpu_state;
+} Measurement;
+
+typedef struct {
+    Measurement before;
+    bool baseline_set;
+    bool after_attempted;
+    bool action_attempted;
+    WindowsAction action;
+    bool action_success;
+} Comparison;
+
+Measurement measurement_from(const Snapshot *snapshot);
+const char *measurement_time(time_t collected_at, char buffer[64]);
+int format_comparison(char *text, size_t size, const Comparison *comparison,
+                      const Measurement *after);
+
+#endif
