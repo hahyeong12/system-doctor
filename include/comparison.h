@@ -19,6 +19,13 @@ typedef struct {
 } Measurement;
 
 typedef struct {
+    size_t succeeded;
+    size_t failed;
+    uint64_t selected_bytes;
+    uint64_t recycled_bytes;
+} RecycleSummary;
+
+typedef struct {
     Measurement before;
     bool baseline_set;
     bool after_attempted;
@@ -26,6 +33,7 @@ typedef struct {
     WindowsAction action;
     bool action_success;
     bool action_pending;
+    RecycleSummary recycle;
 } Comparison;
 
 Measurement measurement_from(const Snapshot *snapshot);

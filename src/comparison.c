@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "comparison.h"
 
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,8 +52,10 @@ static const char *action_description(const Comparison *comparison)
         return comparison->action_pending ? "사용자 앱에 창 닫기 요청 · 종료 미확인" :
                                             "사용자 앱 창 닫기 요청 거부 또는 실패";
     case ACTION_RECYCLE_FILE:
-        return comparison->action_success ? "파일 한 개 휴지통 이동 확인" :
-                                            "휴지통 이동 미확인";
+        if (!comparison->recycle.succeeded)
+            return "휴지통 이동 미확인";
+        return comparison->recycle.failed ? "일부 파일 휴지통 이동 확인" :
+                                            "선택 파일 휴지통 이동 확인";
     case ACTION_TEST_PROCESS:
         return comparison->action_success ? "전용 테스트 프로세스 종료 확인" :
                                             "전용 테스트 프로세스 종료 미확인";
@@ -107,10 +110,18 @@ int format_comparison(char *text, size_t size, const Comparison *comparison,
                         action_description(comparison), measurement_time(before->collected_at, before_time));
 
     size_t used = 0;
-    append(text, size, &used, "조치: %s\n이전: %s\n이후: %s\n\n",
+    append(text, size, &used, "조치: %s\n이전: %s\n이후: %s\n",
            action_description(comparison), measurement_time(before->collected_at, before_time),
            measurement_time(after->collected_at, after_time));
-    append(text, size, &used, "   항목              이전          이후          변화\n");
+    if (comparison->action_attempted && comparison->action == ACTION_RECYCLE_FILE) {
+        const RecycleSummary *recycle = &comparison->recycle;
+        append(text, size, &used, "휴지통 이동 성공 %zu개 · 실패/미확인 %zu개\n"
+               "선택한 파일 합계: %" PRIu64 "바이트\n"
+               "이동이 확인된 파일 합계: %" PRIu64 "바이트\n"
+               "실제 남은 공간 변화는 드라이브별 GiB 행에서 확인하세요.\n",
+               recycle->succeeded, recycle->failed, recycle->selected_bytes, recycle->recycled_bytes);
+    }
+    append(text, size, &used, "\n   항목              이전          이후          변화\n");
     const double gib = 1048576.0;
     bool ram_ok = before->memory_ok && after->memory_ok && before->total_kib &&
                   before->total_kib == after->total_kib;

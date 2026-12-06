@@ -137,19 +137,15 @@ static bool scan_candidates(FileScan *scan)
     fflush(stdout);
     if (scan_downloads(scan) == 0)
         return true;
-    puts("다운로드 폴더 검사 실패. 이전 목록은 유지됩니다.");
+    puts("다운로드 폴더 검사 실패 · 다시 검사한 뒤 선택할 수 있습니다.");
     return false;
 }
 
-static int select_action(WindowsAction *action, FileScan *scan, size_t *selected,
-                         const Snapshot *snapshot, ProcessInfo *app, char preset)
+static int select_action(WindowsAction *action, const Snapshot *snapshot, ProcessInfo *app,
+                         char *submenu)
 {
     char input[64];
-    if (preset) {
-        input[0] = preset;
-        input[1] = '\0';
-    } else {
-        puts("\n어떤 항목을 살펴볼까요?"
+    puts("\n어떤 항목을 살펴볼까요?"
              "\n  D. 다운로드 파일 확인 및 휴지통 이동"
              "\n  E. 지원 앱 확인 및 정상 종료 요청"
              "\n  P. 설치 프로그램 확인"
@@ -158,11 +154,10 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
              "\n  B. Windows 작업 관리자 열기"
              "\n  C. 전용 테스트 프로세스 종료 시연"
              "\n  Enter. 메인 메뉴로");
-        fputs("선택: ", stdout);
-        fflush(stdout);
-        if (read_line(input, sizeof(input)) != 1)
-            return 0;
-    }
+    fputs("선택: ", stdout);
+    fflush(stdout);
+    if (read_line(input, sizeof(input)) != 1)
+        return 0;
     if (!strcmp(input, "P") || !strcmp(input, "p")) {
         browse_programs(snapshot);
         return 0;
@@ -182,34 +177,8 @@ static int select_action(WindowsAction *action, FileScan *scan, size_t *selected
         }
         *action = ACTION_TEST_PROCESS;
     } else if (!strcmp(input, "D") || !strcmp(input, "d")) {
-        if (!scan->root[0] && !scan_candidates(scan))
-            return 0;
-        print_candidates(scan);
-        if (!scan->count)
-            return 0;
-        fputs("파일 번호 (Enter. 취소): ", stdout);
-        fflush(stdout);
-        if (read_line(input, sizeof(input)) != 1 || !input[0])
-            return 0;
-        char *end;
-        errno = 0;
-        unsigned long index = strtoul(input, &end, 10);
-        if (errno || *end || !index || index > scan->count) {
-            puts("표시된 파일 번호를 입력하세요.");
-            return 0;
-        }
-        const FileCandidate *item = &scan->items[index - 1];
-        printf("위치: %s\\%s\n크기: %" PRIu64 "바이트 · 수정: %s UTC\n",
-               scan->root, item->name, item->bytes, item->modified);
-        puts("선택한 파일 한 개를 휴지통으로 이동합니다. 여유 공간이 즉시 늘지 않을 수 있습니다.");
-        fputs("승인하려면 RECYCLE을 입력하세요 (기본값은 취소): ", stdout);
-        fflush(stdout);
-        if (read_line(input, sizeof(input)) != 1 || strcmp(input, "RECYCLE")) {
-            puts("파일 정리를 취소했습니다.");
-            return 0;
-        }
-        *selected = index - 1;
-        *action = ACTION_RECYCLE_FILE;
+        *submenu = 'D';
+        return 0;
     } else if (!strcmp(input, "E") || !strcmp(input, "e")) {
         const ProcessInfo *by_cpu[PROCESS_LIMIT];
         size_t cpu_count = top_cpu_processes(snapshot, by_cpu), displayed = 0;
@@ -314,26 +283,159 @@ static int perform_action(WindowsAction action, const Snapshot *snapshot)
     return 1;
 }
 
-static void print_comparison(const Snapshot *snapshot, const Comparison *comparison)
+static void print_comparison(const Snapshot *snapshot, const Comparison *comparison,
+                             const char *heading)
 {
     char text[COMPARISON_BUFFER_SIZE];
     Measurement current = measurement_from(snapshot);
     int length = format_comparison(text, sizeof(text), comparison, &current);
-    puts("\n전후 비교");
+    printf("\n%s\n", heading);
     if (length >= 0 && (size_t)length < sizeof(text))
         fputs(text, stdout);
     else
         puts("비교 결과를 표시하지 못했습니다.");
 }
 
-static void run_guided_action(Snapshot *snapshot, int *have_snapshot, Comparison *comparison,
-                              FileScan *scan, char preset)
+static RecycleSummary recycle_selected(const FileScan *scan, const FileSelection *selection)
+{
+    RecycleSummary result = {.selected_bytes = selection->bytes};
+    for (size_t i = 0; i < scan->count; ++i) {
+        if (!selection->included[i])
+            continue;
+        const FileCandidate *item = &scan->items[i];
+        if (recycle_candidate(scan, i) == 0) {
+            ++result.succeeded;
+            result.recycled_bytes += item->bytes;
+            printf("성공 · 파일을 휴지통으로 이동했습니다\n  %s\n", item->name);
+        } else {
+            ++result.failed;
+            printf("실패/미확인 · 휴지통 이동을 확인하지 못했습니다\n  %s\n", item->name);
+        }
+    }
+    return result;
+}
+
+static void browse_files(Snapshot *snapshot, int *have_snapshot, Comparison *comparison)
+{
+    FileScan scan = {0};
+    Comparison session = {.action_attempted = true, .action = ACTION_RECYCLE_FILE};
+    bool rescan = true;
+    char input[256];
+    for (;;) {
+        if (rescan) {
+            scan.count = 0;
+            if (scan_candidates(&scan))
+                print_candidates(&scan);
+            rescan = false;
+        }
+        puts("\n0. 돌아가기 · R. 후보 다시 검사");
+        if (scan.count)
+            puts("파일 번호 또는 범위 (예: 1,3,5 / 1-3,7)");
+        fputs("선택: ", stdout);
+        fflush(stdout);
+        int status = read_line(input, sizeof(input));
+        if (!status || (status == 1 && !strcmp(input, "0")))
+            return;
+        if (status == 1 && (!strcmp(input, "R") || !strcmp(input, "r"))) {
+            rescan = true;
+            continue;
+        }
+        FileSelection selection;
+        SelectionResult parsed = status == 1 ? select_files(input, &scan, &selection) : FILE_SELECTION_INVALID;
+        if (parsed == FILE_SELECTION_EMPTY) {
+            puts("파일 선택을 취소했습니다.");
+            continue;
+        }
+        if (parsed == FILE_SELECTION_INVALID) {
+            puts("표시된 파일 번호와 오름차순 범위를 입력하세요. 예: 1-3,7");
+            continue;
+        }
+        if (UINT64_MAX - session.recycle.selected_bytes < selection.bytes ||
+            SIZE_MAX - session.recycle.succeeded - session.recycle.failed < selection.count) {
+            puts("이번 세션의 합계 표시 한도에 도달했습니다. 돌아간 뒤 다시 선택하세요.");
+            continue;
+        }
+        print_selected_files(&scan, &selection);
+        puts("승인 전에 RAM·CPU·저장공간 기준값을 측정합니다.");
+        Snapshot before = {0};
+        if (!refresh(&before)) {
+            puts("기준값을 측정하지 못했습니다. 다시 선택해 주세요.");
+            continue;
+        }
+        Measurement baseline = measurement_from(&before);
+        snapshot_free(&before);
+        puts("휴지통으로 이동하려면 RECYCLE을 입력하세요.");
+        fputs("승인 (Enter. 이번 작업 취소): ", stdout);
+        fflush(stdout);
+        status = read_line(input, sizeof(input));
+        if (status != 1 || strcmp(input, "RECYCLE")) {
+            puts("파일 정리를 취소했습니다.");
+            if (!status)
+                return;
+            continue;
+        }
+
+        RecycleSummary result = recycle_selected(&scan, &selection);
+        *comparison = (Comparison){
+            .before = baseline, .baseline_set = true, .after_attempted = true,
+            .action_attempted = true, .action = ACTION_RECYCLE_FILE, .recycle = result
+        };
+        bool first_batch = !session.baseline_set;
+        if (first_batch) {
+            session.before = baseline;
+            session.baseline_set = true;
+            session.after_attempted = true;
+        }
+        session.recycle.succeeded += result.succeeded;
+        session.recycle.failed += result.failed;
+        session.recycle.selected_bytes += result.selected_bytes;
+        session.recycle.recycled_bytes += result.recycled_bytes;
+        puts("작업 이후 상태를 다시 측정합니다.");
+        *have_snapshot = refresh(snapshot);
+        print_comparison(snapshot, comparison, "직전 작업 전후 비교");
+        if (first_batch)
+            puts("\n이번 정리 세션 전체의 변화는 첫 작업의 전후 비교와 같습니다.");
+        else
+            print_comparison(snapshot, &session, "이번 정리 세션 전체의 변화 (첫 승인 기준부터)");
+        rescan = true;
+    }
+}
+
+static void browse_storage(StorageReading *reading, Snapshot *snapshot, int *have_snapshot,
+                           Comparison *comparison)
+{
+    show_latest_storage(reading, snapshot);
+    char input[64];
+    for (;;) {
+        puts("\nD. 파일 후보 조회만 · R. 파일 정리");
+        fputs("0 또는 Enter. 돌아가기\n선택: ", stdout);
+        fflush(stdout);
+        int status = read_line(input, sizeof(input));
+        if (!status || (status == 1 && (!*input || !strcmp(input, "0"))))
+            return;
+        if (status == 1 && (!strcmp(input, "D") || !strcmp(input, "d"))) {
+            FileScan scan = {0};
+            if (scan_candidates(&scan))
+                print_candidates(&scan);
+        } else if (status == 1 && (!strcmp(input, "R") || !strcmp(input, "r"))) {
+            browse_files(snapshot, have_snapshot, comparison);
+            return;
+        } else {
+            puts("D, R 또는 0을 입력하세요.");
+        }
+    }
+}
+
+static void run_guided_action(Snapshot *snapshot, int *have_snapshot, Comparison *comparison)
 {
     WindowsAction action;
-    size_t selected = 0;
     ProcessInfo app = {0};
-    if (!select_action(&action, scan, &selected, snapshot, &app, preset))
+    char submenu = '\0';
+    if (!select_action(&action, snapshot, &app, &submenu)) {
+        if (submenu == 'D')
+            browse_files(snapshot, have_snapshot, comparison);
         return;
+    }
 
     if (action == ACTION_TASK_MANAGER || action == ACTION_STARTUP_SETTINGS) {
         /* Opening an information screen is not a measured change. */
@@ -347,12 +449,7 @@ static void run_guided_action(Snapshot *snapshot, int *have_snapshot, Comparison
         .before = measurement_from(snapshot), .baseline_set = true,
         .action_attempted = true, .action = action
     };
-    if (action == ACTION_RECYCLE_FILE) {
-        comparison->action_success = recycle_candidate(scan, selected) == 0;
-        puts(comparison->action_success ? "파일을 휴지통으로 이동했습니다." :
-             "휴지통 이동을 확인하지 못했습니다. 경로 또는 파일이 변경되었을 수 있습니다.");
-        *scan = (FileScan){0};
-    } else if (action == ACTION_CLOSE_APP) {
+    if (action == ACTION_CLOSE_APP) {
         AppCloseResult result = close_user_app(&app);
         comparison->action_success = result == APP_EXITED;
         comparison->action_pending = result == APP_REQUESTED;
@@ -366,7 +463,7 @@ static void run_guided_action(Snapshot *snapshot, int *have_snapshot, Comparison
     fflush(stdout);
     *have_snapshot = refresh(snapshot);
     comparison->after_attempted = true;
-    print_comparison(snapshot, comparison);
+    print_comparison(snapshot, comparison, "전후 비교");
 }
 
 static void recommend(const Snapshot *snapshot)
@@ -456,7 +553,6 @@ int main(int argc, char *argv[])
     int have_snapshot = 0;
     Comparison comparison = {0};
     StorageReading storage = {0};
-    FileScan scan = {0};
     for (;;) {
         fputs("\n0. 종료\n1. 내 PC 진단 및 개선\n2. CPU / RAM 자세히 보기\n"
               "3. 설치 프로그램 살펴보기\n4. 파일 및 저장공간 살펴보기\n"
@@ -486,7 +582,8 @@ int main(int argc, char *argv[])
             }
             have_snapshot = refresh(&snapshot);
             comparison.after_attempted = true;
-            print_comparison(&snapshot, &comparison);
+            print_comparison(&snapshot, &comparison, comparison.action_attempted ?
+                             "직전 작업 기준과 최신 측정 비교" : "전후 비교");
             continue;
         }
         if (choice == '1' || (!have_snapshot && choice != '4')) {
@@ -503,7 +600,7 @@ int main(int argc, char *argv[])
             } else {
                 puts("확인 필요 · Windows 측정값을 가져오지 못했습니다.");
             }
-            run_guided_action(&snapshot, &have_snapshot, &comparison, &scan, 0);
+            run_guided_action(&snapshot, &have_snapshot, &comparison);
             break;
         case '2':
             if (have_snapshot) {
@@ -515,15 +612,7 @@ int main(int argc, char *argv[])
             browse_programs(&snapshot);
             break;
         case '4':
-            show_latest_storage(&storage, &snapshot);
-            puts("D. 파일 후보만 보기 · R. 파일 후보를 보고 선택\nEnter. 돌아가기");
-            fflush(stdout);
-            if (read_line(input, sizeof(input)) == 1) {
-                if ((!strcmp(input, "D") || !strcmp(input, "d")) && scan_candidates(&scan))
-                    print_candidates(&scan);
-                else if (!strcmp(input, "R") || !strcmp(input, "r"))
-                    run_guided_action(&snapshot, &have_snapshot, &comparison, &scan, 'D');
-            }
+            browse_storage(&storage, &snapshot, &have_snapshot, &comparison);
             break;
         case '6':
             if (have_snapshot)

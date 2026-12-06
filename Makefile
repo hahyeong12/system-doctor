@@ -28,6 +28,7 @@ test: system-doctor build/test_core
 	sh tests/test_actions.sh
 	sh tests/test_comparison.sh
 	sh tests/test_storage.sh
+	sh tests/test_batch.sh
 	sh tests/test_disk_refresh.sh
 	sh tests/test_terminal.sh
 	sh tests/test_guided.sh

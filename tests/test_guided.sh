@@ -60,13 +60,13 @@ printf '1\nD\n1\n\n0\n' | SD_DISK=low ./system-doctor > "$tmp/output"
 grep -q '상태: 주의' "$tmp/output"
 grep -q '추천 D' "$tmp/output"
 grep -q '파일 정리를 취소했습니다' "$tmp/output"
-[ "$(cat "$SD_GUIDED_LOG")" = "$(printf 'diagnose\nscan')" ]
+[ "$(cat "$SD_GUIDED_LOG")" = "$(printf 'diagnose\nscan\ndiagnose')" ]
 
 : > "$SD_GUIDED_LOG"
 printf '1\nD\n1\nRECYCLE\n0\n' | SD_DISK=low ./system-doctor > "$tmp/output"
-[ "$(cat "$SD_GUIDED_LOG")" = "$(printf 'diagnose\nscan\ndiagnose\nrecycle\ndiagnose')" ]
+[ "$(cat "$SD_GUIDED_LOG")" = "$(printf 'diagnose\nscan\ndiagnose\nrecycle\ndiagnose\nscan')" ]
 grep -q '파일을 휴지통으로 이동했습니다' "$tmp/output"
-grep -q '조치: 파일 한 개 휴지통 이동 확인' "$tmp/output"
+grep -q '조치: 선택 파일 휴지통 이동 확인' "$tmp/output"
 grep -q 'C: GiB' "$tmp/output"
 
 : > "$SD_GUIDED_LOG"
