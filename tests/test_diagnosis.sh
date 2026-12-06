@@ -67,7 +67,7 @@ for SD_CASE in partial failed; do
     fi
 done
 
-output=$(printf '2\n3\n4\n5\n6\n' | SD_CASE=normal ./system-doctor)
+output=$(printf '2\n4\n1\n0\n' | SD_CASE=normal ./system-doctor)
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 시스템 진단 중')" -eq 2 ]
 [ "$(printf '%s\n' "$output" | grep -c 'Windows 전체 CPU (')" -eq 1 ]
 printf 'CPU·RAM 진단 규칙 및 메뉴 테스트 통과\n'

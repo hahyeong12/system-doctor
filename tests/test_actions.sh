@@ -38,21 +38,21 @@ if [ "${1:-}" = --check-windows-syntax ]; then
 fi
 export PATH="$tmp:$PATH"
 
-printf '7\nC\n\n7\nC\nTEST\000x\n6\n' | ./system-doctor > "$tmp/output"
+printf '5\nC\n\n5\nC\nTEST\000x\n0\n' | ./system-doctor > "$tmp/output"
 [ "$(grep -c '테스트 조치를 취소했습니다' "$tmp/output")" -eq 2 ]
 [ ! -e "$tmp/requests" ]
-printf '7\nC\n' | ./system-doctor > "$tmp/output"
+printf '5\nC\n' | ./system-doctor > "$tmp/output"
 grep -q '테스트 조치를 취소했습니다' "$tmp/output"
 [ ! -e "$tmp/requests" ]
 
-printf '1\n7\nA\n7\nB\n7\nC\nTEST\n6\n' | ./system-doctor > "$tmp/output"
+printf '1\n5\nA\n5\nB\n5\nC\nTEST\n0\n' | ./system-doctor > "$tmp/output"
 [ "$(cat "$tmp/requests")" = "$(printf 'startup\ntaskmgr\ntest')" ]
 grep -q 'Code (PID 42)' "$tmp/output"
 [ "$(grep -c 'Windows에 화면 열기를 요청했습니다' "$tmp/output")" -eq 2 ]
 grep -q '전용 테스트 프로세스 종료를 확인했습니다 (PID 1234)' "$tmp/output"
 
 for reply in fail invalid; do
-    printf '7\nC\nTEST\n6\n' | SD_ACTION_REPLY="$reply" ./system-doctor > "$tmp/output"
+    printf '5\nC\nTEST\n0\n' | SD_ACTION_REPLY="$reply" ./system-doctor > "$tmp/output"
     grep -q '테스트 프로세스 종료를 확인하지 못했습니다' "$tmp/output"
 done
 printf '모의 Windows 조치 요청·취소·종료 확인 테스트 통과\n'

@@ -37,10 +37,9 @@ for offset in -1 0 1 2 3 4 5; do
     utc=$(date -u -d "$offset seconds" '+%Y%m%dT%H%M%SZ')
     printf 'reserved\n' > "reports/system-doctor-$utc-000.txt"
 done
-printf '7\nA\n8\n\n5\n9\n9\n8\nB\n5\n9\n5\n9\n6\n' |
+printf '5\nA\n7\n6\nB\n7\n6\n\n7\n6\n\n7\n0\n' |
     "$project/system-doctor" > output
 
-grep -q '메뉴 5에서 재진단하세요' output
 grep -q 'RAM 사용량: 4.00 → 3.00 GiB (-1.00 GiB)' output
 grep -q 'RAM 사용 가능량: 4.00 → 5.00 GiB (+1.00 GiB)' output
 grep -q 'CPU 평균: 50.0% → 25.0% (-25.0 퍼센트포인트)' output
@@ -77,7 +76,7 @@ for directory in link-case open-case; do
         mkdir -m 755 "$directory/reports"
     fi
     printf '0\n' > count
-    (cd "$directory"; printf '9\n6\n' | "$project/system-doctor") > output
+    (cd "$directory"; printf '7\n0\n' | "$project/system-doctor") > output
     grep -q '보고서를 저장하지 못했습니다' output
 done
 [ -z "$(ls -A target)" ]

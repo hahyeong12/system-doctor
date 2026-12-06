@@ -59,7 +59,7 @@ int format_comparison(char *text, size_t size, const Comparison *comparison,
     char ram[320], cpu[200];
     const Measurement *before = &comparison->before;
     if (!comparison->after_attempted)
-        return snprintf(text, size, "조치: %s\n기준 측정: %s\n전후 비교: 메뉴 5에서 재진단하세요.\n",
+        return snprintf(text, size, "조치: %s\n기준 측정: %s\n전후 비교: 메뉴 6에서 다시 측정하세요.\n",
                         action_description(comparison), measurement_time(before->collected_at, before_time));
 
     if (before->memory_ok && after->memory_ok && before->total_kib == after->total_kib) {

@@ -33,10 +33,12 @@ static void show(const Snapshot *snapshot, char choice)
         report_memory(snapshot);
         report_processes(snapshot);
     }
-    if (choice == '3')
+    if (choice == '2')
         report_cpu(snapshot);
     if (choice == '1' || choice == '4')
         report_advice(snapshot);
+    if (choice == '1')
+        puts("자세한 원인과 조치는 메뉴 4에서 확인할 수 있습니다.");
 }
 
 /* A line that exceeds the buffer is discarded in full. */
@@ -194,8 +196,8 @@ int main(int argc, char *argv[])
     int have_snapshot = 0;
     Comparison comparison = {0};
     for (;;) {
-        fputs("\n1. PC 전체 상태 진단\n2. 메모리 사용량 분석\n3. CPU 사용량 분석\n"
-              "4. 문제 원인 및 개선 권장 사항\n5. 재진단\n6. 종료\n7. 개선 도구\n8. 전후 비교 / 기준 갱신\n9. 보고서 저장\n선택: ", stdout);
+        fputs("\n0. 종료\n1. 내 PC 종합 진단\n2. CPU·메모리 상세 분석\n"
+              "3. 저장공간 및 정리 후보 분석\n4. 문제 원인과 해결 방법\n5. 개선 작업 실행\n6. 개선 전후 비교\n7. 결과 보고서 저장\n선택: ", stdout);
         fflush(stdout);
         int line_status = read_line(input, sizeof(input));
         if (line_status == 0)
@@ -205,13 +207,13 @@ int main(int argc, char *argv[])
             continue;
         }
         char choice = input[0];
-        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '9') {
+        if (choice == '\0' || input[1] != '\0' || choice < '0' || choice > '7') {
             puts("표시된 메뉴 번호를 입력하세요.");
             continue;
         }
-        if (choice == '0' || choice == '6')
+        if (choice == '0')
             break;
-        if (choice == '7') {
+        if (choice == '5') {
             WindowsAction action;
             if (select_action(&action)) {
                 puts("조치 직전의 RAM과 CPU를 기준값으로 측정합니다.");
@@ -223,19 +225,27 @@ int main(int argc, char *argv[])
                     .action = action
                 };
                 comparison.action_success = perform_action(action, &snapshot);
-                puts("조치 결과를 비교하려면 메뉴 5에서 재진단하세요.");
+                puts("조치 결과를 비교하려면 메뉴 6을 선택하세요.");
             }
             continue;
         }
-        if (choice == '8') {
+        if (choice == '3') {
+            puts("저장공간 수집을 사용할 수 없습니다.");
+            continue;
+        }
+        if (choice == '6') {
+            if (comparison.baseline_set) {
+                have_snapshot = refresh(&snapshot);
+                comparison.after_attempted = true;
+            }
             comparison_menu(&snapshot, &comparison, have_snapshot);
             continue;
         }
-        if (!have_snapshot || choice == '1' || choice == '5') {
+        if (!have_snapshot || choice == '1') {
             have_snapshot = refresh(&snapshot);
             comparison.after_attempted = comparison.baseline_set;
         }
-        if (choice == '9') {
+        if (choice == '7') {
             if (have_snapshot)
                 save_current_report(&snapshot, &comparison);
             else
@@ -243,9 +253,7 @@ int main(int argc, char *argv[])
             continue;
         }
         if (have_snapshot)
-            show(&snapshot, choice == '5' ? '1' : choice);
-        if (choice == '5' && comparison.baseline_set)
-            print_comparison(&snapshot, &comparison);
+            show(&snapshot, choice);
     }
     snapshot_free(&snapshot);
     return ferror(stdin) ? 1 : 0;

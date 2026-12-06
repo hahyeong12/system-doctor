@@ -4,6 +4,24 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static void gauge(double value, double scale, unsigned width)
+{
+    int terminal = isatty(STDOUT_FILENO) && !getenv("NO_COLOR");
+    unsigned full = scale > 0 ? (unsigned)(value * width / scale + 0.5) : 0;
+    if (full > width)
+        full = width;
+    putchar('[');
+    if (terminal)
+        fputs("\033[36m", stdout);
+    for (unsigned i = 0; i < width; ++i)
+        fputs(terminal ? (i < full ? "█" : "░") : (i < full ? "#" : "-"), stdout);
+    if (terminal)
+        fputs("\033[0m", stdout);
+    putchar(']');
+}
 
 void report_time(const Snapshot *snapshot)
 {
@@ -17,7 +35,14 @@ void report_time(const Snapshot *snapshot)
 
 void report_summary(const Snapshot *snapshot)
 {
-    puts("\nPC 전체 상태");
+    LoadState ram = diagnose_memory(snapshot);
+    LoadState cpu = diagnose_cpu(snapshot);
+    if (ram == LOAD_HIGH_ALL || cpu == LOAD_HIGH_ALL || cpu == LOAD_HIGH_SOME)
+        puts("\n상태: 확인이 필요한 자원이 있습니다.");
+    else if (ram == LOAD_UNKNOWN || cpu == LOAD_UNKNOWN)
+        puts("\n상태: 일부 측정값을 확인하지 못했습니다.");
+    else
+        puts("\n상태: 이번 측정에서 RAM·CPU 이상 기준에 해당하지 않습니다.");
     if (snapshot->cpu_count == CPU_SAMPLE_COUNT) {
         double total = 0;
         for (size_t i = 0; i < snapshot->cpu_count; ++i)
@@ -43,6 +68,10 @@ void report_memory(const Snapshot *snapshot)
         return;
     }
 
+    fputs("RAM ", stdout);
+    gauge(snapshot_usage(snapshot), 100, 12);
+    printf(" %.1f%% · %s\n", snapshot_usage(snapshot),
+           diagnose_memory(snapshot) == LOAD_HIGH_ALL ? "사용 가능량 확인" : "정상 범위");
     const double kib_per_gib = 1024.0 * 1024.0;
     printf("전체(Windows에서 사용 가능한 물리 용량): %.2f GiB\n",
            snapshot->total_kib / kib_per_gib);
@@ -52,7 +81,7 @@ void report_memory(const Snapshot *snapshot)
            snapshot_usage(snapshot));
 }
 
-static void report_process(const ProcessInfo *process)
+static void report_process(const ProcessInfo *process, double value, double scale)
 {
     printf("%10" PRIu32 " %12.2f  ", process->pid,
            process->working_set / (1024.0 * 1024.0));
@@ -61,7 +90,9 @@ static void report_process(const ProcessInfo *process)
     else
         printf("%7s  ", "-");
     printf("%s (%s)\n", process->name, process_description(process->name));
-    printf("    %s\n", process_caution(process->name));
+    fputs("    ", stdout);
+    gauge(value, scale, 10);
+    printf(" %s\n", process_caution(process->name));
 }
 
 void report_processes(const Snapshot *snapshot)
@@ -74,7 +105,8 @@ void report_processes(const Snapshot *snapshot)
 
     puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
     for (size_t i = 0; i < snapshot->process_count && i < PROCESS_LIMIT; ++i)
-        report_process(&snapshot->processes[i]);
+        report_process(&snapshot->processes[i], snapshot->processes[i].working_set,
+                       snapshot->processes[0].working_set);
     if (snapshot->skipped || snapshot->enumeration_errors)
         printf("일부 누락 가능 (조회 중 제외 %" PRIu64 "개, 열거 오류 %" PRIu64 "건)\n",
                snapshot->skipped, snapshot->enumeration_errors);
@@ -92,7 +124,11 @@ void report_cpu(const Snapshot *snapshot)
             printf(" %.1f%%", snapshot->cpu_samples[i]);
             sum += snapshot->cpu_samples[i];
         }
-        printf("\n유효 구간 평균: %.1f%%\n", sum / snapshot->cpu_count);
+        printf("\n유효 구간 평균: %.1f%% ", sum / snapshot->cpu_count);
+        gauge(sum / snapshot->cpu_count, 100, 12);
+        LoadState state = diagnose_cpu(snapshot);
+        puts(state == LOAD_HIGH_ALL ? " 고부하" : state == LOAD_HIGH_SOME ? " 일부 상승" :
+             state == LOAD_NORMAL ? " 정상 범위" : " 판정 보류");
     } else {
         puts("전체 CPU 사용률: 측정 불가");
     }
@@ -112,7 +148,7 @@ void report_cpu(const Snapshot *snapshot)
 
     puts("       PID   RAM(MiB)      CPU   프로세스 이름 (종류)");
     for (size_t i = 0; i < count; ++i)
-        report_process(ranked[i]);
+        report_process(ranked[i], ranked[i]->cpu_percent, ranked[0]->cpu_percent);
     puts("CPU 비율 = 늘어난 CPU 시간 ÷ (실제 경과 시간 × 논리 프로세서 수) × 100.");
     puts("측정 구간 전체에서 CPU 활동을 읽을 수 있었던 프로세스만 순위에 포함합니다.");
 }
